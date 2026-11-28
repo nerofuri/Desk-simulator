@@ -62,3 +62,11 @@ Results: 35/35 task types score 100% with correct answers; 0 crashes in random-a
 4. Live meetings (stand-up, 1:1, team, stakeholder calls) with graded answers and minutes, leave booking, attendance, wellbeing.
 5. Data-analysis task with sort, filter and bar chart; company finances (quarters, bonuses, freezes, restructuring/redundancy); welcome-back summary; D1 career record (`weekly_reviews`, `employment_history`, created on first use; see `migrations/0002_career_record.sql`).
 AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then Workers AI. Set keys as **Secrets**, never in wrangler.toml. Every call carries a game guide; the client filters any off-script output.
+
+## Long-term engagement (spec v4 part 4)
+- 20 achievements unlocked by real accomplishments; Career growth page.
+- Certifications unlock new task types (even below their usual level).
+- Promotions list new responsibilities; level 2+ adds lead duties and a weekly management meeting.
+- Optional weekly objectives (rotate, +2 rep each, no penalty for skipping).
+- Personal goals (up to 3) with progress bars.
+- Seasonal events keyed to game weeks: training week, recognition week, anniversary, annual reviews, conference, recruitment campaign.
