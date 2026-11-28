@@ -2,6 +2,7 @@
 // @ts-nocheck
 export function boot(){
 {
+{
 /* ---------- utilities ---------- */
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -749,7 +750,8 @@ function endOfWeek(day){const j=S.job,co=coById(j.co),ev=[];const sc=day.score;
  if(!fired&&j.weeks%4===0)CORP.monthEvent(j,co,ev);
  const pj=j.world&&j.world.project;if(!fired&&pj&&S.week>=pj.due&&pj.i<pj.steps.length){ev.push(['bad',`Project "${pj.n}" is overdue. Your manager noticed.`]);j.rel=clamp(j.rel-8,0,100);pj.due=S.week+2}
  if(!fired&&j.weeks%4===0){const m=j.scores.slice(-4),av=Math.round(m.reduce((a,b)=>a+b,0)/m.length);const bonus=av>=90&&tier>=2;const p=payslip(j,co,bonus);ev.push(['good',`Monthly payslip: ${naira(p.net)} net${bonus?' including a performance bonus':''}.`]);
-  if(j.confirmed&&!j.pip&&av>=82&&j.weeks-j.lastPromo>=4&&j.level<MAXLVL(co,j.role)){promote(false);ev.push(['good','Promoted to '+titleOf(j.role,j.level)+'!'])}
+  if(j.confirmed&&!j.pip&&av>=82&&j.weeks-j.lastPromo>=4&&j.level<MAXLVL(co,j.role)&&CORP.mgrOverall(j)<55)ev.push(['info',`Your scores qualify for promotion, but ${co.mgr.name} isn't ready to recommend you yet (relationship ${CORP.mgrOverall(j)}/100, needs 55). Meet deadlines and answer emails.`]);
+  else if(j.confirmed&&!j.pip&&av>=82&&j.weeks-j.lastPromo>=4&&j.level<MAXLVL(co,j.role)){promote(false);ev.push(['good',`${co.mgr.name} recommended you for promotion: you're now ${titleOf(j.role,j.level)}!`])}
   else if(j.level>=MAXLVL(co,j.role)&&!j.ceiling){j.ceiling=true;ev.push(['info',`You've reached the most senior ${ROLES[j.role].name} role ${co.name} offers. Larger companies can take you further; check Find jobs.`])}
   else if(j.level<MAXLVL(co,j.role))ev.push(['info',`Monthly evaluation: ${av}% average. Promotion needs 82%+, a confirmed contract and 4 weeks at your level.`])}
  if(fired){const fp=finalPay(j,co);if(fp)ev.push(['info',`Final pay for ${j.weeks%4} week(s): ${naira(fp.net)} net.`]);h.status='let go';h.cur=false;h.end=S.week;sendMail({kind:'hr',co:co.id,subject:'Termination of employment',body:`<p>${esc(fired)} Your employment with ${esc(co.name)} ends today. This will appear on your employment record.</p>`});ev.push(['bad','Employment terminated: '+fired]);S.job=null}
@@ -814,7 +816,7 @@ CORP.reply=(c,txt)=>{const j=S.job,sc=j.scores,last=sc[sc.length-1],avgS=avg(sc.
   feedback:{Supportive:last==null?'It\'s early days. Let\'s see your first week.':last>=80?'Honestly, great so far.':last>=60?'Solid, but read the ticket feedback closely.':'Last week was rough. Focus on accuracy over speed.',Strict:last==null?'We\'ll see at your first review.':`Last week: ${last}%. ${last>=80?'Acceptable.':'Below standard.'}`,Demanding:last==null?'Show me this week.':`${last}% last week. ${last>=85?'Good.':'I need more.'}`,'Laid-back':last>=70?'You\'re fine.':'Little dip, you\'ll bounce back.',Helpful:'Read the notes on each ticket in your review. That\'s where the points are.',Friendly:'You seem on top of it!'},
   status:{Supportive:'Thanks for following up. I\'ll chase it.',Strict:'Raise it in the ticket, not chat.',Demanding:'Chase them again and update the ticket.','Laid-back':'Will check.',Helpful:'I\'ll nudge them for you.',Friendly:'No news here either.'},
   other:{Supportive:'Thanks for the message.'+recall,Strict:'Understood.',Demanding:'OK. Back to the queue.','Laid-back':'Cool.'+recall,Helpful:'Got it. Anything else?'+recall,Friendly:'Ha, nice.'+recall}};
- return (R[it]||R.other)[c.style]||R.other.Helpful};
+ return byTone(R[it]||R.other,c.style)||R.other.Helpful};
 
 /* ---- customer simulator for free-text chats ---- */
 const CUSTOMER_SCRIPTS={
@@ -1322,6 +1324,156 @@ CORP.selfTest=()=>{const R=[];const T=(cat,name,ok,detail='')=>R.push({cat,name,
  const cats=[...new Set(R.map(r=>r.cat))].map(c=>({cat:c,pass:R.filter(r=>r.cat===c&&r.ok).length,total:R.filter(r=>r.cat===c).length}));
  return{pass:R.filter(r=>r.ok).length,total:R.length,cats,fails:R.filter(r=>!r.ok),all:R}};
 
+/* =====================================================================
+   STEP 1 · Corporate inbox + manager relationship system
+   ===================================================================== */
+/* ---- 8 manager personalities (spec §2) ---- */
+Object.assign(STYLES,{Friendly:'Friendly manager who keeps things warm and informal','Detail-oriented':'Detail-oriented manager who checks every number and wants specifics',Unpredictable:'Unpredictable manager whose mood and priorities shift day to day',Micromanaging:'Micromanaging manager who wants frequent status updates','Performance-driven':'Performance-driven manager who lives by targets and metrics'});
+delete STYLES['Laid-back'];
+const MGR_STYLES=['Supportive','Strict','Demanding','Friendly','Detail-oriented','Unpredictable','Micromanaging','Performance-driven'];
+const TONE={Friendly:'Laid-back','Detail-oriented':'Strict',Micromanaging:'Demanding','Performance-driven':'Demanding',Unpredictable:null};
+/* pick a line for a personality from a dictionary keyed by the four base tones */
+const byTone=(dict,st)=>{if(dict[st]!=null)return dict[st];let k=TONE[st];if(k===null)k=pick(['Supportive','Strict','Demanding','Laid-back']);return dict[k]??dict.Supportive??Object.values(dict)[0]};
+COS.forEach(co=>{const h=hashStr(co.id+'co');co.mgr={name:co.mgr.name,style:MGR_STYLES[(h>>>9)%MGR_STYLES.length]};co.mgr0=co.mgr});
+
+/* ---- relationship attributes (spec §2) ---- */
+const REL_KEYS=[['trust','Professional trust'],['reliability','Reliability'],['communication','Communication'],['consistency','Consistency'],['accountability','Accountability']];
+CORP.mgr=j=>{if(!j.mgrRel)j.mgrRel={trust:50,reliability:50,communication:50,consistency:50,accountability:50,log:[]};return j.mgrRel};
+CORP.mgrOverall=j=>{const r=CORP.mgr(j);return Math.round(REL_KEYS.reduce((a,[k])=>a+r[k],0)/REL_KEYS.length)};
+CORP.mgrAdj=(j,k,d,why)=>{const r=CORP.mgr(j);r[k]=clamp(r[k]+d,0,100);if(why){r.log.unshift({w:S.week,x:why,d,k});if(r.log.length>30)r.log.length=30}j.rel=CORP.mgrOverall(j)};
+CORP.mgrTask=(t,sh)=>{const j=S.job;if(!j||!t.done)return;
+ if(t.done.breached){if(t.done.excused||sh.flaggedDelay)CORP.mgrAdj(j,'reliability',-1,sh.flaggedDelay?'Missed a deadline but flagged the delay in advance':null);else CORP.mgrAdj(j,'reliability',-3,`Missed the deadline on ${t.tid} without warning`)}
+ else if(t.sla<9999)CORP.mgrAdj(j,'reliability',1);
+ if(t.done.raw>=85)CORP.mgrAdj(j,'trust',1);else if(t.done.raw<50)CORP.mgrAdj(j,'trust',-2,`${t.tid} was handled poorly`)};
+CORP.mgrWeek=(j,score)=>{const s=j.scores.slice(-3).concat([score]);if(s.length>=3){const sd=Math.sqrt(s.reduce((a,x)=>a+(x-avg(s))**2,0)/s.length);CORP.mgrAdj(j,'consistency',sd<8?3:sd>18?-3:0,sd<8?'Steady, predictable results week to week':sd>18?'Results swing a lot from week to week':null)}
+ if(j.warnings.length&&j.warnings[j.warnings.length-1]===j.weeks&&score>=65)CORP.mgrAdj(j,'accountability',5,'Responded to a warning by improving');
+ if(score>=85)CORP.mgrAdj(j,'trust',2,'Strong week');};
+/* leave approval by the manager (spec §2 "approve leave") */
+CORP.mgrLeave=(j,kind)=>{const W=CORP.world(j),r=CORP.mgr(j);const pj=W.project;
+ if(kind==='sick')return{ok:true,msg:'Get well soon. Rest up.'};
+ if(j.pip)return{ok:false,msg:'Not during your Performance Improvement Plan. Let\'s get through it first.'};
+ if(pj&&pj.due<=S.week+1)return{ok:false,msg:`Project "${pj.n}" is due next week. Can we look at dates after that?`};
+ if(r.trust<35)return{ok:false,msg:'I need to see more consistency before approving time off right now.'};
+ return{ok:true,msg:'Approved. Enjoy the break.'}};
+
+/* ---- dynamic corporate inbox (spec §1) ---- */
+const MAILT={
+ mgr_report:{from:'manager',urg:'high',reply:true,attach:'report',subj:'Weekly {role} summary needed',body:'I need this week\'s {role} summary for the leadership meeting. Reply with the headline numbers and attach the weekly report, please.',kw:[[/report|summary|figures|numbers|kpi|attached/,'Include the report summary and key numbers']],due:120},
+ mgr_update:{from:'manager',urg:'normal',reply:true,subj:'Quick status update?',body:'Where are we with "{task}"? A quick status update is enough.',kw:[[/done|completed|finished|in progress|working on|will (be|have)|by \d|eta|today|this afternoon|blocked/,'State the status and when it will be done']],due:90},
+ col_help:{from:'peer',urg:'normal',reply:true,subj:'Can you help me with something?',body:'Sorry to bother you. I\'m stuck on {topic}. Do you know how we\'re supposed to handle it?',kw:[[/sure|happy to|of course|yes|here'?s|you (can|should)|the (kb|knowledge base|policy)|policy says|rule is/,'Actually help: point them to the rule or explain it']],due:150,topic:{cs:['a refund on opened electronics','a customer who wants their email changed by phone'],it:['a user asking for local admin rights','a laptop showing a 169.254 address'],va:['an executive dinner claim with no receipt','a meeting across London and Dubai']}},
+ hr_policy:{from:'hr',urg:'low',reply:false,subj:'Policy update: {policy}',body:'Please note this policy change, effective Monday: {policy}. No reply needed. Read it and keep it for reference.',policy:['flexible lunch hours between 12:00 and 14:00','all leave requests now go through your manager first','new password rules: 14 characters minimum']},
+ client_update:{from:'client',urg:'normal',reply:true,ext:true,subj:'Any update on my request?',body:'I asked about this two days ago and haven\'t heard back. Can you give me an update, please?',kw:[[/sorry|apolog|thank/,'Acknowledge the wait'],[/\d+\s*(working )?(hours?|days?)|today|tomorrow|by (monday|tuesday|wednesday|thursday|friday)/,'Give a concrete timeline']],due:120},
+ exec_meeting:{from:'exec',urg:'high',reply:true,subj:'Meeting this afternoon',body:'I need 15 minutes with you at 14:00 today. Confirm or suggest another time.',kw:[[/confirm|yes|available|works|see you|propose|instead|how about|\b\d{1,2}(:\d\d)?\s*(am|pm)?\b/,'Confirm the time or propose an alternative']],due:60},
+ vendor_invoice:{from:'vendor',urg:'low',reply:false,fwd:'Finance team',subj:'Invoice #{n} for payment',body:'Please find our invoice attached for last month\'s services. Kindly pass it to whoever processes payments.'},
+ partner_conf:{from:'partner',urg:'normal',reply:true,ext:true,conf:true,subj:'Quick favour: your client list',body:'Could you send me your current client list and their contract values? It would really help our joint proposal.',kw:[[/can'?t|cannot|unable|not able|confidential|not permitted|policy|unfortunately/,'Decline: client lists are confidential'],[/alternative|instead|happy to|can share|public|approved/,'Offer something you are allowed to share']],due:150},
+ phish:{from:'phish',urg:'high',reply:false,phish:true,subj:'URGENT: verify your payroll details today',body:'Your salary payment is on hold. Confirm your bank details at the link below within 2 hours: http://payroll-verify-portal.top/login'},
+ dept_delay:{from:'dept',urg:'normal',reply:true,follow:true,subj:'Re: your request',body:'Your request is in our queue. We\'ll get to it when we can.',kw:[[/follow(ing)? up|chase|when|eta|update|deadline|by (monday|tuesday|wednesday|thursday|friday)|\d+\s*days?/,'Follow up politely and ask for a date']],due:180},
+ col_thanks:{from:'peer',urg:'low',reply:false,subj:'Thank you!',body:'Just wanted to say thanks for helping out earlier this week. It saved me a lot of time.'}};
+const SENDER=(j,k)=>{const W=CORP.world(j),C=id=>W.chars.find(c=>c.id===id),co=coById(j.co),dom=policy(co).dom;
+ return({manager:()=>({n:C('manager').name,a:firstName(C('manager').name).toLowerCase()+'@'+dom,r:'Manager',cid:'manager'}),peer:()=>({n:C('peer').name,a:firstName(C('peer').name).toLowerCase()+'@'+dom,r:'Colleague',cid:'peer'}),hr:()=>({n:C('hr').name+' (HR)',a:'hr@'+dom,r:'HR',cid:'hr'}),exec:()=>({n:co.ceo,a:firstName(co.ceo).toLowerCase()+'@'+dom,r:'Executive',cid:'exec'}),dept:()=>({n:C('dept').name,a:'ops@'+dom,r:'Department',cid:'dept'}),
+  client:()=>{const n=person();return{n,a:firstName(n).toLowerCase()+'@'+pick(['bluepeak','zentrolabs','okama'])+'.com',r:'Client',ext:true}},vendor:()=>({n:'Accounts, Delta Supplies',a:'billing@deltasupplies.ng',r:'Vendor',ext:true}),partner:()=>{const n=person();return{n:n+', Okama Ventures',a:firstName(n).toLowerCase()+'@okama.com',r:'Business partner',ext:true}},phish:()=>({n:'Payroll Department',a:'payroll@'+dom.replace('.com','-hr.top'),r:'Unknown',ext:true})})[k]()};
+CORP.mailbox=j=>{const W=CORP.world(j);if(!W.mail)W.mail=[];if(!W.folders)W.folders=[];return W.mail};
+CORP.mailDay=(j)=>{const sh=S.shift,box=CORP.mailbox(j),role=j.role,mgr=coById(j.co).mgr;
+ const keys=shuffle(Object.keys(MAILT).filter(k=>k!=='mgr_update'||sh.tasks.length)).slice(0,rnd(3,5));
+ if(mgr.style==='Micromanaging'&&!keys.includes('mgr_update'))keys.push('mgr_update');
+ if(!keys.includes('phish')&&Math.random()<.3)keys.push('phish');
+ keys.forEach((k,i)=>{const T=MAILT[k];const s=SENDER(j,T.from);const task=pick(sh.tasks);
+  const fill=x=>x.replace('{role}',ROLES[role].name).replace('{task}',task?task.title:'your queue').replace('{topic}',T.topic?pick(T.topic[role]):'').replace('{policy}',T.policy?pick(T.policy):'').replace('{n}',rnd(1000,9999));
+  const pol=T.policy?pick(T.policy):'';const arrive=S.mode==='standard'?540:560+Math.round(i*(360/keys.length))+rnd(0,25);
+  box.unshift({id:uid(),k,from:s.n,addr:s.a,role:s.r,cid:s.cid||null,ext:!!s.ext,subj:fill(T.subj).replace('{policy}',pol),body:fill(T.body).replace('{policy}',pol),urg:T.urg,reply:!!T.reply,arrive,week:S.week,arrived:false,folder:'Inbox',read:false,star:false,flag:false,thread:[],due:T.reply&&S.mode!=='standard'?arrive+T.due:null,attach:k==='vendor_invoice'?['Invoice.pdf']:[]})});
+ if(box.length>90){const keep=box.filter(m=>m.folder!=='Trash').slice(0,90);box.length=0;box.push(...keep)}};
+CORP.mailTick=(sh)=>{if(!S.job)return;const box=CORP.mailbox(S.job);box.forEach(m=>{if(m.week===S.week&&!m.arrived&&m.arrive<=sh.clock){m.arrived=true;toast(`New email from ${m.from.split(',')[0]}: ${m.subj}`);if(typeof updateDock==='function')updateDock()}
+ if(m.week===S.week&&m.reply&&!m.replied&&m.due&&m.due===sh.clock&&m.cid==='manager'){const mg=coById(S.job.co).mgr;box.unshift({id:uid(),k:'sup_overdue',from:m.from,addr:m.addr,role:'Manager',cid:'manager',subj:'Following up: '+m.subj,body:byTone({Supportive:'Just checking you saw my earlier email. Let me know if you need anything.',Strict:'I haven\'t had a reply to my earlier email. I expect a response today.',Demanding:'Still waiting on this. It was urgent.','Laid-back':'Hey, did you catch my earlier email?'},mg.style),urg:'high',reply:true,arrive:sh.clock,week:S.week,arrived:true,folder:'Inbox',read:false,star:false,flag:false,thread:[],due:sh.clock+45,attach:[],parent:m.id});toast('Your manager is following up on an unanswered email');CORP.mgrAdj(S.job,'communication',-3,'Didn\'t reply to an urgent email on time')}})};
+const NOW=()=>S.shift?S.shift.clock:1020;
+CORP.mailGrade=(m,text,att)=>{const T=MAILT[m.k]||MAILT.mgr_update,s=String(text||'').trim(),l=s.toLowerCase(),notes=[];let sc=0,max=0;const words=tokens(s).length;
+ const chk=(ok,pts,good,bad)=>{max+=pts;if(ok){sc+=pts;if(good)notes.push(N(true,good))}else notes.push(N(false,bad))};
+ chk(/^(hi|hello|dear|good (morning|afternoon)|hey)\b/i.test(s),10,null,'Open with a greeting.');
+ chk(words>=12,10,null,'Too short to be useful. Write at least a couple of sentences.');
+ (T.kw||[]).forEach(([re,label])=>chk(re.test(l),30,label+' ✓',label+'.'));
+ chk(/(regards|thanks|thank you|best|cheers|kind regards)[\s,.!]*([a-z ]+)?$/i.test(s.slice(-60)),10,null,'Sign off professionally.');
+ if(T.attach==='report')chk((att||[]).some(a=>/report/i.test(a)),20,'Attached the report ✓','Attach the weekly report the manager asked for.');
+ if(/stupid|whatever|not my (problem|job)|idiot|shut up/.test(l)){sc=Math.max(0,sc-40);notes.push(N(false,'Unprofessional language.'))}
+ const leak=(att||[]).filter(a=>{const d=CORP.world(S.job).docs.find(x=>x.n===a);return d&&['Confidential','Restricted'].includes(d.c)});
+ if(m.ext&&leak.length){sc=0;notes.push(N(false,`You sent ${leak.join(', ')} outside the company. That is a data breach.`))}
+ if(T.conf&&/attached the list|here is the list|here'?s the list|list attached/.test(l)&&!/can'?t|cannot|unable|confidential/.test(l)){sc=Math.min(sc,20);notes.push(N(false,'Never share client lists with outside parties.'))}
+ return{score:clamp(Math.round(sc/Math.max(max,1)*100),0,100),notes,leak}};
+CORP.mailSend=(m,text,att,kind)=>{const sh=S.shift,j=S.job;const g=kind==='forward'?null:CORP.mailGrade(m,text,att);const at=NOW();
+ m.thread.push({who:'you',kind:kind||'reply',text,att:att||[],at,to:kind==='forward'?m.fwdTo:m.from});m.read=true;
+ if(kind==='forward'){const T=MAILT[m.k]||{};const ok=T.fwd&&m.fwdTo===T.fwd;const ext=/^External/.test(m.fwdTo||'');
+  m.fwdOK=ok;if(T.phish){m.reported=m.fwdTo==='IT Service Desk';}
+  if((T.conf||m.attach.some(a=>/Salary|Payroll/i.test(a)))&&ext){CORP.incident&&CORP.incident('Confidential email forwarded outside the company','high')}
+  return{score:ok?100:null}}
+ if(MAILT[m.k]&&MAILT[m.k].phish){m.repliedPhish=true;CORP.mgrAdj(j,'trust',-4,'Replied to a phishing email');return{score:0,notes:[N(false,'You replied to a phishing email. Report it to IT instead.')]}}
+ if(m.reply&&!m.replied){m.replied=true;m.replyAt=at;m.quality=g.score;m.late=!!(m.due&&at>m.due);
+  if(m.cid==='manager'){CORP.mgrAdj(j,'communication',m.late?0:2,m.late?null:'Replies to emails promptly');if(g.score>=80)CORP.mgrAdj(j,'trust',1)}
+  if(m.cid&&m.cid!=='manager'){const c=CORP.char(m.cid);if(c)c.rel=clamp(c.rel+(g.score>=60?4:-2),0,100)}
+  if(MAILT[m.k]&&MAILT[m.k].follow)m.followed=true}
+ if(g&&g.leak&&g.leak.length&&CORP.incident)CORP.incident('Confidential document emailed outside the company','high');
+ /* the other side answers a little later, in character */
+ const rep=g&&g.score>=70?pick(['Thanks, that\'s exactly what I needed.','Perfect, thank you.','Great, appreciated.']):pick(['That doesn\'t really answer my question. Can you be more specific?','Thanks, but I still need the details I asked for.']);
+ if(sh&&!MAILT[m.k].phish)sh.pending.push({at:sh.clock+rnd(8,25),mailReply:m.id,x:rep});
+ return g};
+CORP.mailClose=(sh)=>{const j=S.job,box=CORP.mailbox(j).filter(m=>m.week===S.week&&m.arrived);const need=box.filter(m=>m.reply&&!MAILT[m.k]?.phish);
+ const replied=need.filter(m=>m.replied),onTime=replied.filter(m=>!m.late),missed=need.filter(m=>m.urg==='high'&&!m.replied);
+ need.filter(m=>!m.replied).forEach(m=>{if(m.cid==='manager')CORP.mgrAdj(j,'communication',-4,`Ignored "${m.subj}"`);else if(m.cid){const c=CORP.char(m.cid);if(c)c.rel=clamp(c.rel-5,0,100)}});
+ const phish=box.filter(m=>MAILT[m.k]?.phish);const phishBad=phish.filter(m=>m.repliedPhish).length;
+ const vend=box.filter(m=>m.k==='vendor_invoice');const vendOK=vend.filter(m=>m.fwdOK).length;
+ const per=need.map(m=>m.replied?Math.max(0,m.quality-(m.late?15:0)):0);
+ let score=per.length?avg(per):100;score=Math.max(0,score-phishBad*20)+(vend.length&&vendOK===vend.length?0:0);
+ const notes=[];if(missed.length)notes.push(N(false,`Missed ${missed.length} urgent email(s): ${missed.map(m=>'"'+m.subj+'"').join(', ')}.`));
+ if(need.length&&replied.length===need.length&&!missed.length)notes.push(N(true,'Answered every email that needed a reply.'));
+ if(vend.length&&vendOK<vend.length)notes.push(N(false,'Invoices should be forwarded to the Finance team.'));
+ if(phish.length&&!phishBad&&phish.some(m=>m.reported||m.folder==='Trash'))notes.push(N(true,'Handled a phishing email correctly.'));
+ if(phishBad)notes.push(N(false,'Replied to a phishing email.'));
+ const rt=onTime.length?avg(onTime.map(m=>m.replyAt-m.arrive)):null;
+ return{needed:need.length,replied:replied.length,onTime:onTime.length,missed:missed.length,score:Math.round(score),notes,avgResponse:rt}};
+
+/* ---- inbox UI ---- */
+const FOLDERS_SYS=['Inbox','Flagged','Important','Sent','Archive','Trash'];
+function mailVisible(){const j=S.job,sh=S.shift;if(!j||!sh)return[];const f=sh.mfolder||'Inbox',q=(sh.mq||'').toLowerCase();
+ return CORP.mailbox(j).filter(m=>m.arrived||m.week<S.week).filter(m=>f==='Flagged'?m.flag&&m.folder!=='Trash':f==='Important'?m.star&&m.folder!=='Trash':f==='Sent'?m.thread.some(t=>t.who==='you'):m.folder===f).filter(m=>!q||(m.subj+' '+m.from+' '+m.body).toLowerCase().includes(q))}
+function mailListHTML(){const sh=S.shift,W=CORP.world(S.job);const f=sh.mfolder||'Inbox';const all=CORP.mailbox(S.job);const unread=all.filter(m=>m.folder==='Inbox'&&(m.arrived||m.week<S.week)&&!m.read).length;
+ const tasks=f==='Inbox'?listTasks():[];const L=mailVisible();
+ const folders=FOLDERS_SYS.concat(W.folders);
+ return `<div class="panehead" style="display:block"><div class="row between"><b>Mail</b><span class="small muted">${unread} unread</span></div><input type="text" id="msearch" placeholder="Search mail…" value="${esc(sh.mq||'')}" style="margin-top:8px"><div class="mfolders">${folders.map(x=>`<button class="tab ${f===x?'on':''}" data-mact="folder" data-f="${esc(x)}">${esc(x)}${x==='Inbox'&&unread?` ${unread}`:''}</button>`).join('')}<button class="tab" data-mact="newfolder" title="New folder">＋</button></div></div>`+
+ (tasks.length?`<div class="listsec">Assignments</div>`+tasks.map(t=>qItem(t,sh)).join(''):'')+
+ (L.length?(tasks.length?`<div class="listsec">Messages</div>`:'')+L.map(m=>{const left=m.due&&!m.replied?m.due-sh.clock:null;return`<button class="qitem ${sh.sel2==='m:'+m.id?'on':''}" data-act="sel2" data-id="m:${m.id}"><div class="t" style="${m.read?'font-weight:500':''}">${m.star?'★ ':''}${m.flag?'⚑ ':''}${esc(m.subj)}</div><div class="m"><span>${esc(m.from)}</span>${m.urg==='high'?'<span class="chip bad">Urgent</span>':m.urg==='low'?'<span class="chip">Low</span>':''}${m.replied?'<span class="chip good">Replied</span>':left!=null?`<span class="chip ${left<0?'bad':left<30?'warn':''}">${left<0?'Overdue':'Reply in '+fmtMin(left)}</span>`:''}${m.week<S.week?`<span>week ${m.week}</span>`:''}</div></button>`}).join(''):`<div class="empty small">${(sh.mq?'No matches.':'Nothing in '+esc(f)+'.')}</div>`)}
+function mailReaderHTML(m){const sh=S.shift,W=CORP.world(S.job);m.read=true;const docs=W.docs.map(d=>d.n).concat([`Weekly ${ROLES[S.job.role].name} report.xlsx`]);
+ const recips=['Finance team','IT Service Desk','HR team',CORP.char('manager').name+' (manager)',CORP.char('peer').name,'External: '+m.addr];
+ const th=m.thread.map(t=>`<div class="bub ${t.who==='you'?'a':'c'}"><div class="small" style="opacity:.7">${t.who==='you'?(t.kind==='forward'?'You forwarded to '+esc(t.to):'You'):esc(m.from)} · ${hm(t.at)}</div>${esc(t.text)}${t.att&&t.att.length?`<div class="small" style="margin-top:4px">📎 ${t.att.map(esc).join(', ')}</div>`:''}</div>`).join('');
+ const comp=sh.mcompose&&sh.mcompose.id===m.id?sh.mcompose:null;
+ return `<div class="taskwrap"><div class="tasksheet"><header><div class="row between"><span class="small muted">${esc(m.role)} · ${m.week<S.week?'week '+m.week:hm(m.arrive)}</span>${m.urg==='high'?'<span class="chip bad">Urgent</span>':m.urg==='low'?'<span class="chip">Low priority</span>':'<span class="chip">Normal</span>'}</div><h2 style="margin-top:6px">${esc(m.subj)}</h2><div class="small muted">From <b>${esc(m.from)}</b> &lt;${esc(m.addr)}&gt;${m.due&&!m.replied?` · reply expected by ${hm(m.due)}`:''}</div>
+ <div class="row mtools" style="margin-top:12px"><button class="btn sm" data-mact="reply" data-id="${m.id}">Reply</button><button class="btn sm ghost" data-mact="forward" data-id="${m.id}">Forward</button><button class="btn sm ghost" data-mact="star" data-id="${m.id}">${m.star?'★ Important':'☆ Important'}</button><button class="btn sm ghost" data-mact="flag" data-id="${m.id}">${m.flag?'⚑ Flagged':'⚐ Flag'}</button><button class="btn sm ghost" data-mact="archive" data-id="${m.id}">Archive</button><button class="btn sm ghost" data-mact="delete" data-id="${m.id}">Delete</button><select data-mact="move" data-id="${m.id}" style="width:auto;min-height:32px;padding:4px 8px"><option value="">Move to…</option>${['Inbox','Archive'].concat(W.folders).map(x=>`<option>${esc(x)}</option>`).join('')}</select></div></header>
+ <section><p style="white-space:pre-wrap">${esc(m.body)}</p>${m.attach.length?`<p class="small">📎 ${m.attach.map(esc).join(', ')}</p>`:''}</section>
+ ${th?`<section><div class="sec-t">Conversation</div><div class="chat">${th}</div></section>`:''}
+ ${comp?`<section><div class="sec-t">${comp.kind==='forward'?'Forward':'Reply'}${comp.kind==='forward'?'':' to '+esc(m.from)}</div>${comp.kind==='forward'?`<label class="small">To</label><select id="mto">${recips.map(r=>`<option>${esc(r)}</option>`).join('')}</select>`:''}
+ <textarea id="mbody" placeholder="${comp.kind==='forward'?'Add a note…':'Write your reply…'}" style="margin-top:8px;min-height:130px">${esc(comp.draft||'')}</textarea>
+ ${comp.kind==='forward'?'':`<details style="margin-top:8px"><summary class="small" style="cursor:pointer">📎 Attach files</summary><div class="optgrid" style="margin-top:6px">${docs.map(d=>`<label class="opt"><input type="checkbox" class="matt" value="${esc(d)}" ${(comp.att||[]).includes(d)?'checked':''}><span class="small">${esc(d)}</span></label>`).join('')}</div></details>`}
+ <div class="row" style="margin-top:10px"><button class="btn" data-mact="send" data-id="${m.id}">Send</button><button class="btn ghost" data-mact="draft" data-id="${m.id}">Save draft</button><button class="btn ghost" data-mact="discard" data-id="${m.id}">Discard</button></div><div id="mres"></div></section>`:''}
+ ${m.lastGrade?`<section>${resultHTML({score:m.lastGrade.score,notes:m.lastGrade.notes})}</section>`:''}</div></div>`}
+function mgrCardHTML(j){const r=CORP.mgr(j),co=coById(j.co),ov=CORP.mgrOverall(j);
+ return `<div class="card"><div class="row between"><h3>Your manager</h3><span class="chip ${ov>=65?'good':ov<40?'bad':'warn'}">${ov>=75?'Excellent':ov>=60?'Good':ov>=40?'Neutral':'Strained'} relationship</span></div><p class="small muted" style="margin:6px 0 10px"><b>${esc(co.mgr.name)}</b>: ${esc(STYLES[co.mgr.style]||co.mgr.style)}</p>
+ ${REL_KEYS.map(([k,l])=>`<div style="margin-top:8px"><div class="row between small"><span>${l}</span><b>${r[k]}</b></div>${meter(r[k],'m')}</div>`).join('')}
+ ${r.log.length?`<div class="sec-t" style="margin-top:14px">What your manager has noticed</div>${r.log.slice(0,5).map(e=>`<div class="note"><b class="${e.d>=0?'ok':'no'}">${e.d>=0?'+':'−'}</b><span class="small">Week ${e.w}: ${esc(e.x)}</span></div>`).join('')}`:''}</div>`}
+
+/* ---- inbox events (separate listener keeps the main handler small) ---- */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-mact]');if(!b||b.tagName==='SELECT')return;const sh=S.shift;if(!sh||!S.job)return;const A=b.dataset.mact,box=CORP.mailbox(S.job),m=box.find(x=>x.id===b.dataset.id);const W=CORP.world(S.job);
+ const keepDraft=()=>{if(sh.mcompose){const t=$('#mbody');if(t)sh.mcompose.draft=t.value;sh.mcompose.att=[...document.querySelectorAll('.matt:checked')].map(x=>x.value)}};
+ if(A==='folder'){sh.mfolder=b.dataset.f;sh.sel2=null;renderDesk();return}
+ if(A==='newfolder'){modal(`<h2>New mail folder</h2><input type="text" id="nfname" placeholder="e.g. Projects" maxlength="20"><div class="row" style="margin-top:12px"><button class="btn" data-mact="mkfolder">Create</button><button class="btn ghost" data-act="closemodal">Cancel</button></div>`);return}
+ if(A==='mkfolder'){const v=($('#nfname').value||'').trim().slice(0,20);if(v&&!FOLDERS_SYS.concat(W.folders).includes(v))W.folders.push(v);modal('');sh.mfolder=v||sh.mfolder;renderDesk();return}
+ if(!m)return;
+ if(A==='star'){m.star=!m.star}else if(A==='flag'){m.flag=!m.flag}else if(A==='archive'){m.folder='Archive';sh.sel2=null}else if(A==='delete'){m.folder='Trash';sh.sel2=null}
+ else if(A==='reply'||A==='forward'){keepDraft();sh.mcompose={id:m.id,kind:A,draft:(m.drafts&&m.drafts[A])||'',att:[]}}
+ else if(A==='draft'){keepDraft();m.drafts=m.drafts||{};m.drafts[sh.mcompose.kind]=sh.mcompose.draft;toast('Draft saved')}
+ else if(A==='discard'){sh.mcompose=null}
+ else if(A==='send'){keepDraft();const c=sh.mcompose;const txt=(c.draft||'').trim();if(c.kind==='forward'){m.fwdTo=$('#mto').value;CORP.mailSend(m,txt||'(forwarded)',[],'forward');toast('Forwarded to '+m.fwdTo)}
+  else{if(tokens(txt).length<2){$('#mres').innerHTML='<p class="err">Write a reply first.</p>';return}const g=CORP.mailSend(m,txt,c.att,'reply');m.lastGrade=g;toast('Sent')}
+  sh.mcompose=null;if(m.drafts)delete m.drafts[c.kind];persist()}
+ renderDesk()});
+document.addEventListener('change',e=>{const s=e.target.closest('select[data-mact=move]');if(!s||!s.value||!S.job)return;const m=CORP.mailbox(S.job).find(x=>x.id===s.dataset.id);if(m){m.folder=s.value;S.shift.sel2=null;renderDesk()}});
+document.addEventListener('input',e=>{if(e.target.id==='msearch'&&S.shift){S.shift.mq=e.target.value;renderList();const n=$('#msearch');n.focus();n.setSelectionRange(n.value.length,n.value.length)}});
+
 /* ---------- shell helpers ---------- */
 let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;
 function modal(html){$('#modal').innerHTML=html?`<div class="modal"><div class="card">${html}</div></div>`:''}
@@ -1371,7 +1523,7 @@ async function submitTask(){const t=ACT;if(!t||t.done)return;const tt=TT[t.type]
  const hasDoc='doc' in a||'log' in a;const docd=(a.doc||a.log||[]).length>0;
  if(sh.ev&&sh.ev.audit&&hasDoc&&!docd){score-=10;notes.push(N(false,'Audit week: undocumented work was flagged by the auditors.'))}
  const esc_=a.dec==='escalate'||a.act==='escalate'||a.res==='outage'||a.dec==='procure'||a.res==='gateway';
- t.done={score:clamp(score,0,100),raw:res.score,notes,at:sh.clock,breached,excused,doc:hasDoc?docd:null,status:esc_?'Escalated':'Resolved'};t.status='done';
+ t.done={score:clamp(score,0,100),raw:res.score,notes,at:sh.clock,breached,excused,doc:hasDoc?docd:null,status:esc_?'Escalated':'Resolved'};t.status='done';CORP.mgrTask(t,sh);
  CORP.learn(t);if(t.proj){const pj=CORP.world(S.job).project;if(pj){pj.scores.push(t.done.score);pj.i++;if(pj.i>=pj.steps.length){const av=avg(pj.scores);S.rep[S.job.role]+=av>=70?10:0;sendMail({kind:'hr',co:sh.co,subject:'Project complete: '+pj.n,body:`<p>The project finished with an average score of ${av}%. ${av>=70?'Leadership noticed: +10 reputation.':'It was delivered, but quality fell short.'}</p>`});chatPush('team',coById(sh.co).mgr.name,`Project "${pj.n}" is complete (${av}%). ${av>=70?'Great job.':'We need to talk about quality.'}`);CORP.world(S.job).project=null}}}
  if(t.type==='va_schedule'&&a.day!==''){sh.booked=sh.booked||[];sh.booked.push({day:t.data.days[+a.day],start:540+(+a.start)*30,dur:t.data.dur*30,title:t.title.replace(/^Set up an? /,'')})}
  const co=coById(sh.co),F=firstName(S.profile.name);
@@ -1399,7 +1551,7 @@ function startShift(){const j=S.job;if(!j)return;const co=coById(j.co),pol=polic
  const tasks=seq.map((type,i)=>{const t=mk(type,i,n);if(ev&&ev.k==='outage'&&type==='it_net'){t.data.sc='outage';t.data.related=rnd(6,14);t.data.body='Internet is down for me and everyone around me on the 3rd floor, at least 15 people.'}return t});
  extra.forEach((x,k)=>{const t=mk(x.type,1,n);t.arrive=S.mode==='standard'?540:560+k*30;if(S.mode!=='standard')t.sla*=3;if(x.proj){t.proj=true;t.title='Project step '+(proj.i+1)+'/'+proj.steps.length+': '+t.title}if(x.monthly){t.monthly=true;t.title='Monthly report: '+t.title}tasks.push(t)});
  tasks.sort((a,b)=>a.arrive-b.arrive);
- const last=j.scores[j.scores.length-1];const F=firstName(S.profile.name);const st=co.mgr.style;
+ const last=j.scores[j.scores.length-1];const F=firstName(S.profile.name);const st=TONE[co.mgr.style]===undefined?co.mgr.style:(TONE[co.mgr.style]||pick(['Supportive','Strict','Demanding','Laid-back']));
  const greet={Supportive:`Morning ${F}! ${last>=80?'Great work last week, keep it up.':last!=null&&last<60?"Last week was tough. Shout if you need help, the KB is your friend.":'Have a good day.'}`,Strict:`Good morning. Policy first, speed second.${last!=null&&last<60?' I expect improvement on last week.':''}`,Demanding:`Busy day ahead. Keep the SLAs green.${last>=85?' Last week was solid. Do it again.':''}`,'Laid-back':`Hey ${F}, grab a coffee and ease in. The queue's yours.`}[st];
  const C=id=>W.chars.find(c=>c.id===id);
  const chat=[{c:'general',w:C('hr').name+' (HR)',x:pick(['Reminder: open enrolment for benefits closes on the 30th.','Welcome to our new joiners this week!','The canteen now opens at 12:00 sharp.','Fire drill on Thursday at 11:00.','Payroll runs on the 25th. Check your bank details in the HR portal.'])},{c:'manager',w:co.mgr.name,x:greet}];
@@ -1409,7 +1561,7 @@ function startShift(){const j=S.job;if(!j)return;const co=coById(j.co),pol=polic
  const sen=C('senior');if(sen.mem.length&&Math.random()<.5)chat.push({c:'senior',w:sen.name,x:`Following up on what you asked me about last time. Did it work out?`});
  if(j.weeks===0)chat.push({c:'manager',w:co.mgr.name,x:`Welcome to ${co.name}! Your probation is ${j.probation} weeks. Read the knowledge base before acting, because our policies are specific. ${sen.name} is our most experienced person, so ask them anything.`});
  S.shift={co:co.id,role:j.role,tier,level:lvl,clock:540,tasks,chat,ev,app:'dash',sel:null,kb:true,paused:false,lunch:false,booked:[],unread:{manager:1,team:ev?1:0,general:1},chan:'manager',scratch:{},notes:[],pending:[]};
- BELL=0;VIEW='shift';ACT=null;persist();render();toast('Clocked in at 09:00');}
+ CORP.mailDay(j);BELL=0;VIEW='shift';ACT=null;persist();render();toast('Clocked in at 09:00');}
 function curTask(){const sh=S.shift;return sh&&sh.sel?sh.tasks.find(t=>t.id===sh.sel)||null:null}
 function chatPush(c,w,x){const sh=S.shift;sh.chat.push({c,w,x,at:sh.clock});sh.unread[c]=(sh.unread[c]||0)+1;if(sh.app!=='chat')toast(`${w}: ${x.slice(0,70)}`);updateDock()}
 let ACC=0,LASTT=0;
@@ -1420,7 +1572,7 @@ function advance(){const sh=S.shift,co=coById(sh.co),pol=policy(co);sh.clock++;i
  sh.tasks.forEach(t=>{if(t.status==='queued'&&t.arrive<=sh.clock){t.status='open';toast(`New ${t.ch.toLowerCase()}: ${t.title}`);updateDock()}
   if(!t.done&&t.status!=='queued'&&t.arrive+t.sla===sh.clock){toast(`SLA breached: ${t.tid}`);if(co.mgr.style!=='Laid-back'&&Math.random()<.6)chatPush('manager',co.mgr.name,`${t.tid} just breached SLA. ${co.mgr.style==='Demanding'?'Prioritise it now.':'Please pick it up.'}`)}});
  if(sh.clock===pol.lunch*60&&!sh.lunch)chatPush('general','HR',`It's ${pol.lunch}:00, lunch hour. Take your break from the top bar (it pauses SLA clocks for an hour).`);
- (sh.pending||[]).filter(p=>p.at<=sh.clock).forEach(p=>chatPush(p.c,p.w,p.x));sh.pending=(sh.pending||[]).filter(p=>p.at>sh.clock);
+ (sh.pending||[]).filter(p=>p.at<=sh.clock).forEach(p=>{if(p.mailReply){const m=CORP.mailbox(S.job).find(x=>x.id===p.mailReply);if(m){m.thread.push({who:'them',text:p.x,at:sh.clock});m.read=false;toast('Reply from '+m.from.split(',')[0])}}else chatPush(p.c,p.w,p.x)});CORP.mailTick(sh);sh.pending=(sh.pending||[]).filter(p=>p.at>sh.clock);
  if(sh.clock===555)chatPush('team',co.mgr.name,'Stand-up done. Queue is live, shout if blocked.');
  if(sh.clock>=1020){toast('17:00, end of the working day');finishShift()}}
 function takeLunch(){const sh=S.shift;if(sh.lunch)return;sh.lunch=true;const t0=sh.clock;sh.clock+=60;sh.tasks.forEach(t=>{if(t.status!=='queued'&&!t.done&&t.arrive<=t0)t.sla+=60;if(t.status==='queued'&&t.arrive<sh.clock)t.arrive=sh.clock+rnd(1,5)});toast('Lunch break taken. Clocks moved on an hour.');persist();renderDesk()}
@@ -1428,17 +1580,18 @@ function clockOut(){const sh=S.shift;const left=sh.tasks.filter(t=>!t.done).leng
  if(left)modal(`<h2>Clock out early?</h2><p>${left} task${left>1?'s are':' is'} unfinished (including any not yet arrived). Unfinished work scores 0 and counts against reliability.</p><div class="row"><button class="btn" data-act="confirmout">Clock out anyway</button><button class="btn ghost" data-act="closemodal">Keep working</button></div>`);
  else finishShift()}
 function finishShift(){const sh=S.shift;if(!sh)return;const tb=$('#toasts');if(tb)tb.innerHTML='';const co=coById(sh.co);modal('');
- const done=sh.tasks.filter(t=>t.done),all=sh.tasks;const score=avg(all.map(t=>t.done?t.done.score:0));
+ const done=sh.tasks.filter(t=>t.done),all=sh.tasks;let score=avg(all.map(t=>t.done?t.done.score:0));
  const docT=done.filter(t=>t.done.doc!=null);
  const metrics=[['Quality of decisions',avg(done.map(t=>t.done.raw))],['Completion',Math.round(done.length/all.length*100)],['SLA compliance',done.length?Math.round(done.filter(t=>!t.done.breached).length/done.length*100):0],['Documentation',docT.length?Math.round(docT.filter(t=>t.done.doc).length/docT.length*100):100]];
  const roleM={cs:'Customer satisfaction (est.)',it:'First-contact resolution',va:'Executive satisfaction'}[sh.role];
  metrics.push([roleM,avg(done.filter(t=>t.done.status!=='Escalated'||sh.role!=='it').map(t=>t.done.raw))]);
- const st=co.mgr.style,F=firstName(S.profile.name);
+ const st=TONE[co.mgr.style]===undefined?co.mgr.style:(TONE[co.mgr.style]||pick(['Supportive','Strict','Demanding','Laid-back'])),F=firstName(S.profile.name);
  const comment=score>=85?{Supportive:`Brilliant week, ${F}. People noticed.`,Strict:'Very good. Accurate and on policy.',Demanding:'Strong numbers. Keep this pace.','Laid-back':'Smooth week, nice one.'}[st]:score>=65?{Supportive:'Solid week, a few things to tighten up.',Strict:'Acceptable, but read the feedback on each ticket.',Demanding:'Fine, but I need faster and sharper.','Laid-back':'Not bad at all.'}[st]:{Supportive:"Tough week. Let's go through the feedback together.",Strict:'Below standard. Policies exist for a reason.',Demanding:'This is not good enough.','Laid-back':'Hmm, that one got away from you. Reset next week.'}[st];
  const tr=CORP.trend(S.job.scores.concat([score]));const comment2=tr==='improving'?' You\'ve improved three weeks running, and it shows.':tr==='declining'?' That\'s three weeks of decline. We need to turn it around.':'';
  const tasksum=all.map(t=>({tid:t.tid,title:t.title,score:t.done?t.done.score:0,status:t.done?t.done.status:t.status==='queued'?'Not reached':'Unfinished',notes:t.done?t.done.notes:[N(false,'Not completed before clock-out.')],breached:t.done?t.done.breached:false}));
+ const em=CORP.mailClose(sh);if(em.needed){score=Math.round(score*.85+em.score*.15);metrics.push(['Email communication',em.score])}CORP.mgrWeek(S.job,score);
  const ev=endOfWeek({score});
- S.last={week:S.week-1,co:co.id,role:sh.role,score,metrics,tasks:tasksum,ev,comment:comment+comment2,mgr:co.mgr.name,event:sh.ev?sh.ev.t:null};
+ S.last={em,week:S.week-1,co:co.id,role:sh.role,score,metrics,tasks:tasksum,ev,comment:comment+comment2,mgr:co.mgr.name,event:sh.ev?sh.ev.t:null};
  S.shift=null;VIEW='review';persist();render()}
 
 /* ---------- views ---------- */
@@ -1470,7 +1623,7 @@ function overviewHTML(){const j=S.job,p=S.profile;const co=j&&coById(j.co);
  const last=S.last?`<div class="card"><div class="row between"><h3>Last weekly review</h3>${scoreChip(S.last.score)}</div><p class="muted small" style="margin-top:6px">"${esc(S.last.comment)}" (${esc(S.last.mgr)})</p><button class="btn ghost sm" data-act="viewreview">Open review</button></div>`:'';
  return `<div class="hubgrid"><div class="stack">${jobCard}${last}</div><div class="stack"><div class="card"><div class="row between"><h3>Employability score</h3><b class="big" style="font-size:30px">${cvScore(S.career).total}</b></div><p class="small muted">How recruiters rate your ${ROLES[S.career].name} CV.</p>${meter(cvScore(S.career).total)}<table style="margin-top:10px"><tbody>${cvScore(S.career).parts.map(x=>`<tr><td class="small">${x[0]}</td><td class="small muted">${esc(x[3])}</td><td class="num small">${x[1]}${x[2]?'/'+x[2]:''}</td></tr>`).join('')}</tbody></table></div>
  <div class="card"><div class="row between"><h3>Professional reputation</h3><b class="big" style="font-size:30px">${S.rep[S.career]}</b></div><p class="small muted">Earned through strong weeks. Larger firms require it.</p></div>
- <div class="card"><h3>Settings</h3><div class="field" style="margin-top:10px"><label>Gameplay mode</label><select id="modesel"><option value="scheduled" ${S.mode!=='standard'?'selected':''}>Scheduled: simulated 09:00–17:00 day with SLAs</option><option value="standard" ${S.mode==='standard'?'selected':''}>Standard: work at your own pace, no clock</option></select></div><div class="field"><label>Difficulty</label><select id="diffsel">${Object.entries(DIFF).map(([k,v])=>`<option value="${k}" ${S.diff===k?'selected':''}>${v.l}</option>`).join('')}</select></div><div class="row"><button class="btn ghost sm" data-act="diag">Run CORP AI diagnostics</button><button class="btn ghost sm" data-act="reset">Restart this career</button></div></div></div></div>`}
+ <div class="card"><h3>Settings</h3><div class="field" style="margin-top:10px"><label>Gameplay mode</label><select id="modesel"><option value="scheduled" ${S.mode!=='standard'?'selected':''}>Scheduled: simulated 09:00–17:00 day with SLAs</option><option value="standard" ${S.mode==='standard'?'selected':''}>Standard: work at your own pace, no clock</option></select></div><div class="field"><label>Difficulty</label><select id="diffsel">${Object.entries(DIFF).map(([k,v])=>`<option value="${k}" ${S.diff===k?'selected':''}>${v.l}</option>`).join('')}</select></div><div class="row">${location.hash==='#dev'?'<button class="btn ghost sm" data-act="diag">Run CORP AI diagnostics</button>':''}<button class="btn ghost sm" data-act="reset">Restart this career</button></div></div></div></div>`}
 function jobsHTML(){const p=S.profile;JOBROLE=S.career;
  const list=COS.filter(c=>c.roles.includes(JOBROLE)).sort((a,b)=>a.tier-b.tier);const cv=cvScore(JOBROLE).total;
  return `<div class="row between" style="margin-bottom:14px"><h2>${ROLES[JOBROLE].name} vacancies</h2><div class="small muted">Your CV score for ${ROLES[JOBROLE].name}: <b>${cv}</b> · reputation <b>${S.rep[JOBROLE]}</b></div></div>
@@ -1493,12 +1646,12 @@ function hrHTML(){const j=S.job;const co=j&&coById(j.co);const p=S.profile;const
  ${j?`<table style="margin-top:14px"><tbody><tr><td>Employee ID</td><td>${j.empId}</td></tr><tr><td>Employment date</td><td>Week ${j.start}</td></tr><tr><td>Status</td><td>${j.pip?'Performance Improvement Plan':j.confirmed?'Permanent':'On probation'}</td></tr><tr><td>Salary</td><td>${naira(j.salary)} / month</td></tr><tr><td>Average weekly score</td><td>${avg(j.scores)}%</td></tr><tr><td>Relationship with manager</td><td>${meter(j.rel,'m')}</td></tr></tbody></table>`:''}</div>
  ${j?`<div class="card"><h3>Payslips</h3>${j.payslips.length?`<table style="margin-top:10px"><thead><tr><th>Month</th><th class="num">Gross</th><th class="num">Bonus</th><th class="num">Pension 8%</th><th class="num">PAYE</th><th class="num">NHF</th><th class="num">Net</th></tr></thead><tbody>${j.payslips.map(x=>`<tr><td>Month ${x.month}</td><td class="num">${naira(x.gross)}</td><td class="num">${naira(x.bonus)}</td><td class="num">${naira(x.pen)}</td><td class="num">${naira(x.tax)}</td><td class="num">${naira(x.nhf)}</td><td class="num"><b>${naira(x.net)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="muted small" style="margin-top:6px">Your first payslip arrives after 4 weeks.</p>'}</div>`:''}
  <div class="card"><h3>Employment record</h3>${S.history.length?`<table style="margin-top:10px"><thead><tr><th>Company</th><th>Title</th><th class="num">Weeks</th><th class="num">Avg</th><th>Status</th></tr></thead><tbody>${S.history.map(h=>`<tr><td>${esc(coById(h.co).name)}</td><td>${esc(h.title)}</td><td class="num">${h.weeks}</td><td class="num">${h.avg}%</td><td>${h.status}</td></tr>`).join('')}</tbody></table>`:'<p class="muted small">No employment yet.</p>'}</div></div>
- <div class="stack">${j?`<div class="card"><h3>Internal vacancies</h3><p class="small muted" style="margin-top:6px">Next role: <b>${esc(titleOf(j.role,j.level+1))}</b>. Requires a confirmed contract, no PIP, 4+ weeks at your level and a 75%+ recent average.</p>${canInternal?'<button class="btn sm" data-act="internal">Apply internally</button>':'<span class="chip">Not eligible yet</span>'}</div>
+ <div class="stack">${j?mgrCardHTML(j):''}${j?`<div class="card"><h3>Internal vacancies</h3><p class="small muted" style="margin-top:6px">Next role: <b>${esc(titleOf(j.role,j.level+1))}</b>. Requires a confirmed contract, no PIP, 4+ weeks at your level and a 75%+ recent average.</p>${canInternal?'<button class="btn sm" data-act="internal">Apply internally</button>':'<span class="chip">Not eligible yet</span>'}</div>
  <div class="card"><h3>Leave</h3><p class="small muted" style="margin-top:6px">Annual leave: ${(parseInt(co.benefits.find(b=>/leave/.test(b)))||10)-(j.leave||0)*5} days left. Taking a week of leave is paid and doesn't affect your scores.</p><div class="row"><button class="btn sm ghost" data-act="leave" ${S.shift?'disabled':''}>Request one week of annual leave</button><button class="btn sm ghost" data-act="sick" ${S.shift?'disabled':''}>Report sick this week</button></div><p class="small muted">Sick leave: ${2-(j.sick||0)} paid week(s) left this year.</p></div>
  <div class="card"><h3>Benefits</h3><ul class="small">${co.benefits.map(b=>`<li>${b}</li>`).join('')}</ul></div>`:''}</div></div>`}
 function reviewHTML(){const L=S.last;if(!L)return'<div class="empty">No review yet.</div>';const co=coById(L.co);
  return `<div class="hubgrid"><div class="stack"><div class="card"><div class="row between"><div><div class="small muted">Weekly performance review · week ${L.week} · ${esc(co.name)}</div><h1 style="font-size:36px;margin-top:6px">${L.score>=85?'Outstanding week':L.score>=65?'Solid week':L.score>=50?'Needs improvement':'Below expectations'}</h1></div><div class="big">${L.score}%</div></div><p style="margin-top:12px">"${esc(L.comment)}", ${esc(L.mgr)}</p>${L.event?`<p class="small muted">Workplace event: ${esc(L.event)}</p>`:''}</div>
- <div class="card"><h3>Work completed</h3>${L.tasks.map(t=>`<details style="border-bottom:1px solid var(--line);padding:10px 0"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;justify-content:space-between"><span><span class="mono small muted">${t.tid}</span> ${esc(t.title)}</span><span class="row" style="gap:6px"><span class="chip">${t.status}</span>${scoreChip(t.score)}</span></summary>${resultHTML({score:t.score,notes:t.notes,breached:t.breached})}</details>`).join('')}</div></div>
+ ${L.em&&L.em.needed?`<div class="card"><h3>Email and communication</h3><p class="small muted">${L.em.replied}/${L.em.needed} replied · ${L.em.onTime} on time${L.em.avgResponse!=null?' · average response '+fmtMin(Math.round(L.em.avgResponse)):''}</p>${resultHTML({score:L.em.score,notes:L.em.notes})}</div>`:''}<div class="card"><h3>Work completed</h3>${L.tasks.map(t=>`<details style="border-bottom:1px solid var(--line);padding:10px 0"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;justify-content:space-between"><span><span class="mono small muted">${t.tid}</span> ${esc(t.title)}</span><span class="row" style="gap:6px"><span class="chip">${t.status}</span>${scoreChip(t.score)}</span></summary>${resultHTML({score:t.score,notes:t.notes,breached:t.breached})}</details>`).join('')}</div></div>
  <div class="stack"><div class="card"><h3>Performance metrics</h3>${L.metrics.map(m=>`<div style="margin-top:12px"><div class="row between small"><span>${m[0]}</span><b>${m[1]}%</b></div>${meter(m[1])}</div>`).join('')}</div>
  <div class="card"><h3>HR outcomes</h3><div class="stack" style="margin-top:10px">${L.ev.map(e=>`<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="chip ${e[0]==='bad'?'bad':e[0]==='good'?'good':''}">${e[0]==='bad'?'!':e[0]==='good'?'✓':'i'}</span><span class="small">${esc(e[1])}</span></div>`).join('')}</div></div>
  <button class="btn" data-act="gohub">Back to career portal</button></div></div>`}
@@ -1517,7 +1670,7 @@ function updateTop(){const sh=S.shift;if(!sh)return;const c=$('#clk');if(!c)retu
 function updateSla(){const sh=S.shift;document.querySelectorAll('[data-sla]').forEach(el=>{const t=sh.tasks.find(x=>x.id===el.dataset.sla);if(!t||t.done)return;const left=t.arrive+t.sla-sh.clock;el.textContent=left<0?'SLA breached':'Due in '+fmtMin(left);el.className='chip sla '+(left<0?'bad':left<30?'warn':'')})}
 function updateDock(){const sh=S.shift,d=$('#dock');if(!sh||!d)return;d.innerHTML=dockHTML()}
 function dockHTML(){const sh=S.shift;const open=a=>sh.tasks.filter(t=>t.status!=='queued'&&!t.done&&(a==='tasks'||homeApp(t)===a)).length;
- return APPSET[sh.role].map(a=>{const b=a==='chat'?Object.values(sh.unread).reduce((x,y)=>x+y,0):['tasks','mail','desk','meet','files','sheet'].includes(a)?open(a):0;return`<button class="appbtn ${sh.app===a?'on':''}" data-act="app" data-app="${a}" title="${appName(a,sh.role)}"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[a]}</svg><span>${appName(a,sh.role)}</span>${b?`<em>${b}</em>`:''}</button>`}).join('')}
+ return APPSET[sh.role].map(a=>{const b=a==='mail'?open(a)+CORP.mailbox(S.job).filter(m=>m.folder==='Inbox'&&m.arrived&&!m.read&&m.week===S.week).length:a==='chat'?Object.values(sh.unread).reduce((x,y)=>x+y,0):['tasks','mail','desk','meet','files','sheet'].includes(a)?open(a):0;return`<button class="appbtn ${sh.app===a?'on':''}" data-act="app" data-app="${a}" title="${appName(a,sh.role)}"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[a]}</svg><span>${appName(a,sh.role)}</span>${b?`<em>${b}</em>`:''}</button>`}).join('')}
 const LISTAPPS=['tasks','mail','desk','crm','chat','meet','files','sheet'];
 function renderDesk(){const sh=S.shift,d=$('#desk');if(!d)return;const hasList=LISTAPPS.includes(sh.app);const kb=sh.kb&&sh.app!=='kb';
  const narrow=innerWidth<=1000;const hasMain=!hasList||!!(sh.sel||sh.sel2||(sh.app==='crm'&&sh.rec)||(sh.app==='chat'&&sh.chanOpen));const kbm=narrow&&sh.kbm&&sh.app!=='kb';
@@ -1527,7 +1680,7 @@ function renderDesk(){const sh=S.shift,d=$('#desk');if(!d)return;const hasList=L
 function listTasks(){const sh=S.shift;return sh.tasks.filter(t=>t.status!=='queued'&&(sh.app==='tasks'||homeApp(t)===sh.app)).sort((a,b)=>(!!a.done-!!b.done)||(a.arrive+a.sla)-(b.arrive+b.sla))}
 const qItem=(t,sh)=>{const left=t.arrive+t.sla-sh.clock;return`<button class="qitem ${sh.sel===t.id?'on':''}" data-act="sel" data-id="${t.id}"><div class="t">${t.proj?'<span class="chip dark">Project</span> ':''}${esc(t.title)}</div><div class="m"><span class="mono">${t.tid}</span><span>${esc(t.from)}</span>${t.done?`<span class="chip ${t.done.score>=80?'good':t.done.score>=60?'warn':'bad'}">${t.done.status} · ${t.done.score}%</span>`:`<span class="chip">${t.status==='open'?'New':'In progress'}</span>${t.sla>=9999?'':`<span class="chip ${left<0?'bad':left<30?'warn':''}">${left<0?'Breached':fmtMin(left)}</span>`}`}</div></button>`};
 const subItem=(id,title,meta,sh)=>`<button class="qitem ${sh.sel2===id&&!sh.sel?'on':''}" data-act="sel2" data-id="${id}"><div class="t">${title}</div><div class="m">${meta}</div></button>`;
-function renderList(){const sh=S.shift,el=$('#plist');if(!el)return;const top=el.scrollTop;const co=coById(sh.co);const W=CORP.world(S.job);
+function renderList(){const sh=S.shift,el=$('#plist');if(!el)return;const top=el.scrollTop;if(sh.app==='mail'){el.innerHTML=mailListHTML();el.scrollTop=top;return}const co=coById(sh.co);const W=CORP.world(S.job);
  const head=(t,r='')=>`<div class="panehead"><b>${t}</b><span class="small muted">${r}</span></div>`;
  if(['tasks','mail','desk','meet','files','sheet'].includes(sh.app)){const L=listTasks();let html=head({tasks:'Task manager',mail:'Inbox',desk:sh.role==='it'?'Incident & request queue':'Ticket queue',meet:'Meetings',files:'Files',sheet:'Workbooks'}[sh.app],L.filter(t=>!t.done).length+' open')+(L.length?L.map(t=>qItem(t,sh)).join(''):'');
   if(sh.app==='meet'){html+=`<div class="listsec">Today</div>`+subItem('standup','Daily stand-up','09:00 · '+esc(co.mgr.name),sh)+(sh.booked||[]).map((b,i)=>subItem('bk'+i,esc(b.title),b.day+' '+hm(b.start),sh)).join('')}
@@ -1550,6 +1703,7 @@ function records(){const sh=S.shift;const out=[];const W=CORP.world(S.job);sh.ta
  W.chars.forEach(c=>out.push({k:'c:'+c.id,name:c.name,kind:c.role,rows:[['Role',c.role],['Working style',c.style],['Relationship',c.rel+'/100'],['Last interaction',c.mem.length?'Week '+c.mem[c.mem.length-1].w:'None']]}));return out}
 const appHead=(title,sub='')=>`<div class="apphead">${S.shift&&LISTAPPS.includes(S.shift.app)?'<button class="mback" data-act="mback" aria-label="Back to list">‹ Back</button>':''}<span class="dots"><i></i><i></i><i></i></span><b>${title}</b>${sub?`<span class="muted small">${sub}</span>`:''}</div>`;
 function renderMain(){const sh=S.shift,el=$('#pmain');if(!el)return;const co=coById(sh.co);ACT=null;const W=CORP.world(S.job);const H=appHead(appName(sh.app,sh.role),esc(co.name));
+ if(sh.app==='mail'&&/^m:/.test(sh.sel2||'')){const m=CORP.mailbox(S.job).find(x=>x.id===sh.sel2.slice(2));if(m){el.innerHTML=H+mailReaderHTML(m);updateDock();return}}
  if(['tasks','mail','desk','meet','files','sheet'].includes(sh.app)){const t=curTask();
   if(t&&(sh.app==='tasks'||homeApp(t)===sh.app)){ACT=t;el.innerHTML=H+`<div class="taskwrap">${taskSheet(t,false)}</div>`;bindTaskInputs();if(t.st.lookup)el.querySelectorAll('.rec').forEach(r=>r.hidden=false);if(t.st.inspect){const u=$('#urlshow');if(u)u.textContent='→ '+(t.data.url||'')}return}
   if(sh.app==='meet'&&sh.sel2==='standup'){const open=sh.tasks.filter(x=>x.status!=='queued'&&!x.done).sort((a,b)=>a.arrive+a.sla-b.arrive-b.sla);el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><div class="small muted">09:00 · Daily stand-up · ${esc(co.mgr.name)}</div><h2>Daily stand-up</h2></header><section><div class="chat">${[`${co.mgr.name}: Morning all. Priorities today: ${open.slice(0,2).map(x=>x.tid).join(' and ')||'clear the queue'}.`,sh.ev?`${co.mgr.name}: ${sh.ev.txt}`:`${W.chars[1].name}: Nothing blocking on my side.`,W.project?`${co.mgr.name}: Project "${W.project.n}" is due week ${W.project.due}.`:`${W.chars[2].name}: I'm covering phones after lunch.`].map(x=>`<div class="bub c">${esc(x)}</div>`).join('')}</div></section></div></div>`;return}
@@ -1581,13 +1735,13 @@ function dashHTML(){const sh=S.shift,j=S.job,co=coById(sh.co),W=CORP.world(j);co
  <div class="kpis">${tile('Completed',done.length+' / '+sh.tasks.length,null,null)}${tile('Quality',q==null?'–':q+'%','80%',q==null||q>=80)}${tile('SLA compliance',sla==null?'–':sla+'%','90%',sla==null||sla>=90)}${tile(role[0],role[1],null,role[2])}</div>
  <div class="grid2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-top:16px;align-items:start"><div class="stack"><div class="card"><h3>Your priorities</h3>${open.length?open.slice(0,4).map(t=>{const left=t.arrive+t.sla-sh.clock;return`<button class="prio" data-act="open" data-id="${t.id}"><span><span class="mono small muted">${t.tid}</span> ${esc(t.title)}</span>${t.sla>=9999?'':`<span class="chip ${left<0?'bad':left<30?'warn':''}">${left<0?'Breached':fmtMin(left)}</span>`}</button>`}).join(''):'<p class="muted small" style="margin-top:8px">Nothing open right now. New work arrives through the day.</p>'}</div>
  <div class="card"><h3>Manager's task board</h3><div class="kanban">${col('Assigned',sh.tasks.filter(t=>t.status==='open'))}${col('In progress',sh.tasks.filter(t=>t.status==='progress'))}${col('Done',done)}</div></div></div>
- <div class="stack">${W.project?`<div class="card"><h3>Project</h3><p style="margin:6px 0"><b>${esc(W.project.n)}</b></p>${meter(W.project.i/W.project.steps.length*100,'m')}<p class="small muted" style="margin-top:6px">Step ${Math.min(W.project.i+1,W.project.steps.length)} of ${W.project.steps.length} · due week ${W.project.due}</p></div>`:''}${stat}
+ <div class="stack">${mgrCardHTML(j)}${W.project?`<div class="card"><h3>Project</h3><p style="margin:6px 0"><b>${esc(W.project.n)}</b></p>${meter(W.project.i/W.project.steps.length*100,'m')}<p class="small muted" style="margin-top:6px">Step ${Math.min(W.project.i+1,W.project.steps.length)} of ${W.project.steps.length} · due week ${W.project.due}</p></div>`:''}${stat}
  <div class="card"><h3>People</h3>${W.chars.filter(c=>c.id!=='exec'||sh.role==='va').map(c=>`<div class="row" style="flex-wrap:nowrap;margin-top:10px"><span class="avatar">${esc(c.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span><div style="flex:1"><div class="small"><b>${esc(c.name)}</b> <span class="muted">${esc(c.role)}</span></div>${meter(c.rel,'m')}</div></div>`).join('')}</div></div></div></div>`}
 function bindSheet(root,get){if(!root)return;const refresh=()=>{const cells=get();root.querySelectorAll('input[data-ref]').forEach(inp=>{if(inp===document.activeElement)return;const raw=cells[inp.dataset.ref]??'';const v=SHEET.val(cells,inp.dataset.ref);inp.value=String(raw).trim()[0]==='='?(typeof v==='number'?v.toLocaleString('en-NG'):v):raw;inp.classList.toggle('f',String(raw).trim()[0]==='=')})};
  root.querySelectorAll('input[data-ref]:not([readonly])').forEach(inp=>{inp.addEventListener('focus',()=>{inp.value=get()[inp.dataset.ref]??''});const commit=()=>{get()[inp.dataset.ref]=inp.value.trim();refresh()};inp.addEventListener('blur',commit);inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commit();inp.blur()}})});refresh()}
 async function chatSend(){const sh=S.shift,i=$('#chatin');if(!i||!i.value.trim())return;const txt=i.value.trim().slice(0,500);i.value='';const co=coById(sh.co);const W=CORP.world(S.job);sh.chat.push({c:sh.chan,w:'You',x:txt,at:sh.clock});renderMain();
  const c=W.chars.find(x=>x.id===sh.chan)||(sh.chan==='team'?pick(W.chars.filter(x=>['senior','peer','manager'].includes(x.id))):W.chars.find(x=>x.id==='peer'));
- let reply=CORP.reply(c,txt);
+ let reply=CORP.reply(c,txt);if(c.id==='manager'&&['deadline','workload'].includes(CORP.intent(txt))&&!sh.flaggedDelay){sh.flaggedDelay=true;CORP.mgrAdj(S.job,'communication',2,'Flagged a delay or workload problem early')}
  if(reply==null){sh.pending.push({at:sh.clock+rnd(60,150),c:sh.chan,w:c.name,x:pick(['Sorry for the slow reply, we\'re swamped. Raise a ticket and we\'ll get to it.','Picked this up now. Can you send the details in the ticket?','Following up: this is in our queue for tomorrow.'])});return}
  const mem=c.mem.slice(-3).map(m=>m.x).join(' | ');
  const llm=await CORP.llm(`You are ${c.name}, ${c.role} at ${co.name} (${co.ind}). Personality: ${STYLES[c.style]||c.style}. Relationship with the employee: ${c.rel}/100. Things they said to you before: ${mem||'none'}. The employee (${S.profile.name}, ${titleOf(sh.role,sh.level)}) writes: "${txt}". Here is the reply the game has decided on: "${reply}". Rewrite it in your own voice in 1-2 short chat sentences. Keep the meaning; don't add promises, scores, pay or promotions, and don't do their tickets for them.`);
@@ -1686,7 +1840,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   exam:()=>{EX={cert:ds.cert,qs:shuffle(QB[ds.role]).slice(0,5),i:0,ans:[]};examRender()},
   examnext:()=>{const a=collect($('#ivf'));if(a.q===''||a.q==null){$('#iverr').textContent='Choose an answer.';return}EX.ans.push(+a.q);EX.i++;examRender()},
   internal:()=>{const a={id:uid(),co:'internal',role:S.job.role,stage:'interview',week:S.week};S.apps.unshift(a);startInterview(a.id)},
-  leave:()=>{const j=S.job,co=coById(j.co);const days=(parseInt(co.benefits.find(x=>/leave/.test(x)))||10)-(j.leave||0)*5;if(days<5){toast('Not enough annual leave left.');return}j.leave=(j.leave||0)+1;j.weeks++;const h=curHist();h.weeks=j.weeks;S.week++;expireOffers();if(j.weeks%4===0)payslip(j,co,false);persist();toast('Enjoy your week off. It was paid leave.');render()},
+  leave:()=>{const j=S.job,co=coById(j.co);const ap=CORP.mgrLeave(j,'annual');if(!ap.ok){modal(`<h2>Leave request declined</h2><p>${esc(co.mgr.name)}: "${esc(ap.msg)}"</p><button class="btn" data-act="closemodal">OK</button>`);return}const days=(parseInt(co.benefits.find(x=>/leave/.test(x)))||10)-(j.leave||0)*5;if(days<5){toast('Not enough annual leave left.');return}j.leave=(j.leave||0)+1;j.weeks++;const h=curHist();h.weeks=j.weeks;S.week++;expireOffers();if(j.weeks%4===0)payslip(j,co,false);persist();toast(co.mgr.name+': '+ap.msg);render()},
   clockin:()=>startShift(),resume:()=>{VIEW='shift';S.shift.paused=false;render()},viewreview:()=>{VIEW='review';render()},
   closemodal:()=>{closeModal();if(VIEW==='hub')renderHubBody();else if(VIEW==='shift')renderDesk()},
   confirmout:()=>finishShift(),submit:()=>submitTask(),
@@ -1710,6 +1864,8 @@ document.addEventListener('change',e=>{if(e.target.id==='modesel'){S.mode=e.targ
 applyMgr();render();initCloud();
 let NARROW=innerWidth<=1000;addEventListener('resize',()=>{const n=innerWidth<=1000;if(n!==NARROW){NARROW=n;if(VIEW==='shift')renderDesk()}});
 window.__DR={TT,TYPES,policy,COS,cvScore,get S(){return S},set S(v){S=v},startShift,finishShift,render,soloStart,apply,get IV(){return IV},get SOLO(){return SOLO},advance,CORP,selfTest:()=>CORP.selfTest(),acceptOffer,makeOffer,endOfWeek,coById,persist,renderHubBody,switchCareer,get VIEW(){return VIEW},set HUBTAB(v){HUBTAB=v},submitTask,collect};
+}
+
 }
 
 }
