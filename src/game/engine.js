@@ -876,7 +876,7 @@ CORP.customer=(c)=>{const w=S.job?CORP.world(S.job):null;if(w&&w.customers.lengt
 /* ---- task intelligence: adaptive, seniority-aware selection ---- */
 const MINLVL={cs_qa:2,cs_handover:1,it_change:2,it_major:1,va_research:1,va_report:0,it_audit:1,cs_report:1,it_backup:1};
 CORP.pickTypes=(role,n,lvl,ev)=>{const w=S.job?CORP.world(S.job):{typeStats:{}};const types=TYPES[role].filter(x=>(MINLVL[x]||0)<=lvl&&(!TT[x].ai||CLOUD.ai));
- const weight=x=>{const st=w.typeStats[x];return st&&st.n>=2?1+clamp((80-st.avg)/40,0,1.2):1.2};
+ const weight=x=>{const st=w.typeStats[x];return(st&&st.n>=2?1+clamp((80-st.avg)/40,0,1.2):1.2)*CORP.recency(x)};
  const out=[];let pool=types.slice();while(out.length<n){if(!pool.length)pool=types.slice();const tot=pool.reduce((a,x)=>a+weight(x),0);let r=Math.random()*tot,ch=pool[0];for(const x of pool){r-=weight(x);if(r<=0){ch=x;break}}out.push(ch);pool=pool.filter(x=>x!==ch)}
  return shuffle(out)};
 CORP.learn=(t)=>{if(!S.job||!t.done)return;const w=CORP.world(S.job);const st=w.typeStats[t.type]||{n:0,avg:0};st.avg=Math.round((st.avg*st.n+t.done.raw)/(st.n+1));st.n++;w.typeStats[t.type]=st;
@@ -1391,7 +1391,7 @@ const SENDER=(j,k)=>{const W=CORP.world(j),C=id=>W.chars.find(c=>c.id===id),co=c
   client:()=>{const n=person();return{n,a:firstName(n).toLowerCase()+'@'+pick(['bluepeak','zentrolabs','okama'])+'.com',r:'Client',ext:true}},vendor:()=>({n:'Accounts, Delta Supplies',a:'billing@deltasupplies.ng',r:'Vendor',ext:true}),partner:()=>{const n=person();return{n:n+', Okama Ventures',a:firstName(n).toLowerCase()+'@okama.com',r:'Business partner',ext:true}},phish:()=>({n:'Payroll Department',a:'payroll@'+dom.replace('.com','-hr.top'),r:'Unknown',ext:true})})[k]()};
 CORP.mailbox=j=>{const W=CORP.world(j);if(!W.mail)W.mail=[];if(!W.folders)W.folders=[];return W.mail};
 CORP.mailDay=(j)=>{const W0=CORP.world(j),sh=S.shift,box=CORP.mailbox(j),role=j.role,mgr=coById(j.co).mgr;
- const keys=shuffle(Object.keys(MAILT).filter(k=>k!=='sup_overdue'&&(k!=='mgr_update'||sh.tasks.length))).slice(0,rnd(2,3));
+ const W1=CORP.world(j);const prevK=W1.mailHist||[];const allK=Object.keys(MAILT).filter(k=>k!=='sup_overdue'&&(k!=='mgr_update'||sh.tasks.length));const keys=shuffle(allK.filter(k=>!prevK.includes(k))).concat(shuffle(allK.filter(k=>prevK.includes(k)))).slice(0,(sh.day&&sh.day.k)==='quiet'?rnd(1,2):(sh.day&&sh.day.k)==='busy'?rnd(3,4):rnd(2,3));W1.mailHist=keys.slice();
  if(mgr.style==='Micromanaging'&&!keys.includes('mgr_update'))keys.push('mgr_update');
  if(!keys.includes('phish')&&Math.random()<.2&&keys.length<4)keys.push('phish');
  keys.forEach((k,i)=>{const T=MAILT[k];const s=SENDER(j,T.from);const task=pick(sh.tasks);
@@ -2077,7 +2077,7 @@ function dashHTML(){const sh=S.shift,j=S.job,co=coById(sh.co),W=CORP.world(j),r=
   va:[kpiCard(ICONS.tasks,'blue',open.length,'Executive requests',urgent?`${urgent} urgent`:`${incoming} incoming`,'app:tasks'),kpiCard('<circle cx="13" cy="9" r="4"/><path d="M5 22c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/>','violet',W.exec.sat+'%','Executive satisfaction',W.exec.sat>=70?'on track':'needs attention','app:stats')]}[role];
  const kpis=K[0]+kpiCard(ICONS.mail,'sky',unread,'Unread emails',`${mails.length} today`,'app:mail')+kpiCard(ICONS.meet,'violet',upcoming,'Upcoming meetings',nextM?`next ${hm(nextM.at)}`:'none left today','app:meet')+K[1];
  const qTitle={cs:'Customer queue',it:'Incident queue',va:'Executive requests'}[role];const qCols={cs:['Case','Customer issue','Channel','Priority','Time left'],it:['Ticket','Incident','Category','Priority','Time left'],va:['Ref','Request','From','Priority','Time left'],}[role];
- const queue=open.slice(0,7).map(t=>{const[p,tone]=prioOf(t),left=t.arrive+t.sla-sh.clock;return`<tr data-goto="task:${t.id}" class="rowlink"><td class="mono small">${esc(t.tid)}</td><td><b class="small">${esc(t.title)}</b></td><td class="small muted">${esc(role==='va'?(t.from||'Executive'):(t.label||t.ch||''))}</td><td><span class="chip ${tone}">${role==='it'?(p==='Urgent'||p==='Breached'?'P1':p==='High'?'P2':'P3'):p}</span></td><td class="small ${left<0?'no':''}">${t.sla>=9999?'—':left<0?'Overdue':fmtMin(left)}</td></tr>`}).join('');
+ const queue=open.slice(0,7).map(t=>{const[p,tone]=prioOf(t),left=t.arrive+t.sla-sh.clock;return`<tr data-goto="task:${t.id}" class="rowlink"><td class="mono small">${esc(t.tid)}</td><td><b class="small">${esc(t.title)}</b>${t.emergency||t.collab?`<div class="small muted">${CORP.taskKind(t)}${t.collab?' · with '+esc(t.collab.name):''}</div>`:''}</td><td class="small muted">${esc(role==='va'?(t.from||'Executive'):(t.label||t.ch||''))}</td><td><span class="chip ${tone}">${role==='it'?(p==='Urgent'||p==='Breached'?'P1':p==='High'?'P2':'P3'):p}</span></td><td class="small ${left<0?'no':''}">${t.sla>=9999?'—':left<0?'Overdue':fmtMin(left)}</td></tr>`}).join('');
  const inbox=mails.slice(0,5).map(m=>`<button class="lrow" data-goto="mail:${m.id}">${avatarHTML(m.from.split(',')[0],'sm')}<div><b>${esc(m.from.split(',')[0])}</b><span>${esc(m.subj)}</span></div><small>${hm(m.arrive)}${m.read?'':'<i class="dot"></i>'}</small></button>`).join('')||'<p class="small muted pad">No email yet today.</p>';
  const sched=meets.map(m=>{const st=m.state==='live'?['Join','btn sm']:m.state==='scheduled'?(sh.clock>=m.at-5?['Join','btn sm']:['View','btn ghost sm']):m.state==='missed'?['Missed','chip bad']:['Done','chip good'];return`<div class="srow"><div class="stime">${hm(m.at)}<small>${hm(m.at+m.dur)}</small></div><div class="sbar ${m.k}"></div><div class="stitle"><b>${esc(m.t)}</b><small>${esc(m.who.slice(0,3).map(w=>w.split(' ')[0]).join(', '))}</small></div>${st[1].startsWith('chip')?`<span class="${st[1]}">${st[0]}</span>`:`<button class="${st[1]}" data-goto="meet:${m.id}">${st[0]}</button>`}</div>`}).join('')||'<p class="small muted pad">No meetings today.</p>';
  const news=[...(CORP.fin(j).news||[]).slice(0,2).map(n=>({t:n.t,x:n.x,w:'Week '+n.w,tone:n.kind==='bad'?'red':n.kind==='good'?'green':'blue'})),...CORP.mailbox(j).filter(m=>m.k==='hr_policy').slice(0,2).map(m=>({t:m.subj,x:'From HR. Read it in Mail.',w:'Week '+m.week,tone:'blue',go:'mail:'+m.id}))].slice(0,3);
@@ -2089,7 +2089,7 @@ function dashHTML(){const sh=S.shift,j=S.job,co=coById(sh.co),W=CORP.world(j),r=
  const pj=W.project;
  return `<div class="dash">
  <section class="hero"><div><h1>Good ${sh.clock<720?'morning':'afternoon'}, ${esc(firstName(S.profile.name))}</h1><p>${open.length?`You have ${open.length} open item${open.length>1?'s':''}${urgent?`, ${urgent} need${urgent>1?'':'s'} attention soon`:''}.`:'Your queue is clear. New work arrives through the day.'}</p>
-  <div class="heromet"><span>${ic(ICONS.desk,16)} ${ROLES[role].name}</span><span>${logo(co,18)} ${esc(co.name)}</span><span>${ic('<path d="M13 3l3 6 6 .9-4.5 4.3 1.1 6.3L13 17.6 7.4 20.5l1.1-6.3L4 9.9 10 9z"/>',16)} ${esc(titleOf(role,sh.level))}</span>${sh.ev?`<span class="evt">${esc(sh.ev.t)}</span>`:''}</div></div>
+  <div class="heromet"><span>${ic(ICONS.desk,16)} ${ROLES[role].name}</span><span>${logo(co,18)} ${esc(co.name)}</span><span>${ic('<path d="M13 3l3 6 6 .9-4.5 4.3 1.1 6.3L13 17.6 7.4 20.5l1.1-6.3L4 9.9 10 9z"/>',16)} ${esc(titleOf(role,sh.level))}</span>${sh.day&&sh.day.k!=='normal'?`<span class="evt day">${esc(sh.day.t)}</span>`:''}${sh.ev?`<span class="evt">${esc(sh.ev.t)}</span>`:''}</div></div>
   <div class="herotime"><small>Week ${S.week} · ${S.mode==='standard'?'own pace':'09:00–17:00'}</small><b>${S.mode==='standard'?'—':hm(sh.clock)}</b><div class="dayprog"><i style="width:${clamp((sh.clock-540)/480*100,0,100)}%"></i></div><small>${done.length} done · ${open.length} open · ${incoming} incoming</small></div></section>
  <div class="kpirow">${kpis}</div>
  <div class="dgrid">
@@ -2355,6 +2355,42 @@ async function aiTest(){const out=$('#aitest');if(!out)return;out.innerHTML='<p 
   out.innerHTML='<div class="result bad"><b>No AI available here.</b> The game uses its built-in engine.</div>'}catch(e){out.innerHTML=`<div class="result bad"><b>The AI test failed.</b> ${esc(String(e.message||e).slice(0,160))}</div><p class="small muted">The game still works with its built-in engine.</p>`}}
 document.addEventListener('click',e=>{if(e.target.closest('[data-aitest]'))aiTest()});
 
+/* =====================================================================
+   VARIETY ENGINE: day pacing, task history, task structures, repetition control
+   ===================================================================== */
+/* quiet / normal / busy days: shaped by company health, recent stress and the last day */
+CORP.dayType=(j,co,W)=>{const F=CORP.fin(j),w=CORP.well(j),last=(W.dayHist||[])[0];let r=Math.random();
+ let p={quiet:.22,busy:.24};if(F.mood==='Growing')p.busy+=.1;if(F.mood==='Struggling')p.quiet+=.08;if(w.stress>=70){p.quiet+=.15;p.busy-=.1}if(last==='busy')p.busy=.08;if(last==='quiet')p.quiet=.1;if(j.weeks<1){p.quiet=.5;p.busy=0}
+ const k=r<p.quiet?'quiet':r<p.quiet+p.busy?'busy':'normal';W.dayHist=[k].concat(W.dayHist||[]).slice(0,8);
+ return{k,d:{quiet:-2,normal:0,busy:2}[k],t:{quiet:'Quiet day',normal:'Normal day',busy:'Busy day'}[k],evMul:{quiet:.4,normal:1,busy:1.5}[k]}};
+/* events never repeat within three shifts */
+CORP.pickEvent=(evs,tier,day,W)=>{const recent=(W.evHist||[]).slice(0,3);const pool=evs.filter(e=>!recent.includes(e.k));const chance=(.3+tier*.07)*day.evMul;const ev=pool.length&&Math.random()<chance?pick(pool):null;W.evHist=[ev?ev.k:'-'].concat(W.evHist||[]).slice(0,6);return ev};
+/* recently used task types are less likely; the same scenario is not repeated within two shifts */
+CORP.recency=x=>{if(!S.job)return 1;const H=CORP.world(S.job).taskHist||[];const w0=H.filter(h=>h.w===S.week-1&&h.type===x).length,w1=H.filter(h=>h.w===S.week-2&&h.type===x).length;return Math.max(.15,1-w0*.35-w1*.15)};
+const FP=t=>t.type+':'+(t.data&&(t.data.k||t.data.sc||t.data.scenario||t.data.item||t.data.name)||t.title);
+const TASKKIND={cs_qa:'Investigation',it_access:'Investigation',it_phish:'Investigation',va_expense:'Investigation',cs_account:'Investigation',va_research:'Research',cs_analysis:'Research',it_analysis:'Research',va_analysis:'Research',va_tz:'Research',it_major:'Emergency',it_change:'Management request',va_report:'Management request',cs_report:'Management request',it_audit:'Management request'};
+CORP.taskKind=t=>t.emergency?'Emergency':t.proj?'Multi-stage project':t.collab?'Collaborative':t.monthly?'Management request':TASKKIND[t.type]||(t.sla<=100?'Quick task':'Standard');
+CORP.varyTasks=(tasks,day,ctx,W)=>{const H=W.taskHist||[];const recentFP=new Set(H.filter(h=>h.w>=S.week-2).map(h=>h.fp));const seen=new Set();
+ const lastFP=new Set(H.filter(h=>h.w===S.week-1).map(h=>h.fp));
+ tasks.forEach(t=>{if(t.proj||t.monthly)return;let tries=0;while((recentFP.has(FP(t))||seen.has(FP(t)))&&tries++<4){const g=TT[t.type].gen(ctx);Object.assign(t,g,{st:{}})}
+  if(lastFP.has(FP(t))||seen.has(FP(t))){const role=S.job.role,today=new Set(tasks.map(x=>x.type));const alt=shuffle(TYPES[role].filter(x=>!today.has(x)&&(MINLVL[x]||0)<=ctx.level&&(!TT[x].ai||CLOUD.ai)&&CORP.recency(x)>=.65));
+   if(alt.length){const ty=alt[0];const g=TT[ty].gen(ctx);Object.keys(t).forEach(k=>{if(!['id','tid','arrive','status','pol','you'].includes(k))delete t[k]});Object.assign(t,{type:ty,...g,st:{},sla:Math.round(TT[ty].sla*(1.25-ctx.tier*.08)*DIFF[S.diff].sla)})}}
+  seen.add(FP(t))});
+ const open=tasks.filter(t=>!t.proj&&!t.monthly&&t.sla<9999);
+ if(day.k==='busy'&&open.length&&Math.random()<.6){const t=pick(open);t.emergency=true;t.sla=Math.max(30,Math.round(t.sla*.5));t.title='URGENT: '+t.title;t.arrive=Math.max(t.arrive,600)}
+ if(open.length&&Math.random()<.35){const t=pick(open.filter(x=>!x.emergency))||null;const team=CORP.team(S.job).filter(c=>['peer','col1','col3','col5','senior'].includes(c.id));if(t&&team.length){const c=pick(team);t.collab={id:c.id,name:c.name};t.from=t.from+` (with ${c.name})`}}
+ W.taskHist=tasks.map(t=>({w:S.week,type:t.type,fp:FP(t)})).concat(H).slice(0,60)};
+/* collaborative work: your result affects the colleague you worked with */
+CORP.collabDone=t=>{if(!t.collab||!t.done)return;const c=CORP.team(S.job).find(x=>x.id===t.collab.id);if(!c)return;if(t.done.raw>=75){CORP.colAdj(c,4,`Worked well together on ${t.tid}`);c.mem.push({w:S.week,x:'good collaboration on '+t.title})}else if(t.done.raw<50)CORP.colAdj(c,-3,`A shared task (${t.tid}) went badly`)};
+/* never the same line twice in a row for the same moment */
+CORP.vary=(key,opts)=>{const W=S.job&&CORP.world(S.job);if(!W)return pick(opts);W.lineHist=W.lineHist||{};const used=W.lineHist[key]||[];const fresh=opts.filter(o=>!used.includes(o));const x=pick(fresh.length?fresh:opts);W.lineHist[key]=[x].concat(used).slice(0,Math.min(3,opts.length-1));return x};
+const GREET={Supportive:[F=>`Morning ${F}! Have a good day, and shout if you need anything.`,F=>`Hi ${F}, hope you're well. I'm around all day if you get stuck.`,F=>`Good morning ${F}. Take it one ticket at a time today.`],
+ Strict:[()=>'Good morning. Policy first, speed second.',()=>'Morning. Read the knowledge base before you act today.',()=>'Good morning. I will be reviewing tickets closely this week.'],
+ Demanding:[()=>'Busy day ahead. Keep the SLAs green.',()=>'Morning. I want the queue clear by four.',()=>'Let\'s move fast today. Updates every couple of hours, please.'],
+ 'Laid-back':[F=>`Hey ${F}, grab a coffee and ease in.`,F=>`Morning ${F}. Nice and steady today.`,F=>`Hi ${F}! The queue's yours. Give me a shout if anything's odd.`]};
+const DAYLINE={quiet:['It looks like a quieter day. Good time to catch up on your project or training.','Quiet start today. Use it to tidy your notes.'],busy:['Heads-up: volumes are high today. Prioritise by SLA.','We\'re stretched today. Flag early if anything slips.'],normal:['']};
+const HRLINES=['Reminder: open enrolment for benefits closes on the 30th.','Welcome to our new joiners this week!','The canteen now opens at 12:00 sharp.','Fire drill on Thursday at 11:00.','Payroll runs on the 25th. Check your bank details in the HR portal.','The wellness room on floor 2 is open again.','Please complete your security awareness refresher by Friday.','Team photos are on Wednesday at 15:00.','IT will update laptops overnight on Thursday. Leave yours plugged in.','Lost property: a black umbrella was handed in at reception.'];
+
 /* ---------- shell helpers ---------- */
 let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;
 function modal(html){$('#modal').innerHTML=html?`<div class="modal"><div class="card">${html}</div></div>`:''}
@@ -2370,7 +2406,7 @@ const scoreChip=s=>`<span class="chip ${s>=80?'good':s>=60?'warn':'bad'}">${s}%<
 /* ---------- task sheet (shared by shift, assessment, training) ---------- */
 function taskSheet(t,solo){const tt=TT[t.type];const left=t.arrive+t.sla-(S.shift?S.shift.clock:0);
  const res=t.done?resultHTML(t.done):'';
- return `<div class="tasksheet"><header><div class="row between"><div class="small muted mono">${t.tid?esc(t.tid)+' · ':''}${t.ch} · ${tt.label}</div>${solo?'':t.done?`<span class="chip ${t.done.status==='Escalated'?'warn':'good'}">${t.done.status}</span>`:`${t.sla>=9999?'<span class="chip">Own pace</span>':`<span class="chip ${left<0?'bad':left<30?'warn':''} sla" data-sla="${t.id}">${left<0?'SLA breached':'Due in '+fmtMin(left)}</span>`}`}</div><h2 style="margin-top:6px">${esc(t.title)}</h2><div class="small muted">From ${esc(t.from)}${solo||t.sla>=9999?'':` · arrived ${hm(t.arrive)} · deadline ${hm(t.arrive+t.sla)}`}</div></header>
+ return `<div class="tasksheet"><header><div class="row between"><div class="small muted mono">${t.tid?esc(t.tid)+' · ':''}${t.ch} · ${tt.label} <span class="chip kind ${CORP.taskKind(t)==='Emergency'?'bad':''}">${CORP.taskKind(t)}</span></div>${solo?'':t.done?`<span class="chip ${t.done.status==='Escalated'?'warn':'good'}">${t.done.status}</span>`:`${t.sla>=9999?'<span class="chip">Own pace</span>':`<span class="chip ${left<0?'bad':left<30?'warn':''} sla" data-sla="${t.id}">${left<0?'SLA breached':'Due in '+fmtMin(left)}</span>`}`}</div><h2 style="margin-top:6px">${esc(t.title)}</h2><div class="small muted">From ${esc(t.from)}${solo||t.sla>=9999?'':` · arrived ${hm(t.arrive)} · deadline ${hm(t.arrive+t.sla)}`}</div></header>
  ${!solo&&META[t.type]?`<details class="brief" ${t.done?'':'open'}><summary>Task brief</summary><div class="briefgrid"><div><small>Priority</small><b>${t.sla>=9999?'Own pace':t.sla<=110?'High':t.sla<=170?'Medium':'Normal'}</b></div><div><small>Deadline</small><b>${t.sla>=9999?'—':hm(t.arrive+t.sla)}</b></div><div><small>Resources</small><span>${META[t.type][0]}</span></div><div><small>Expected outcome</small><span>${META[t.type][1]}</span></div><div><small>Evaluated on</small><span>${META[t.type][2]}</span></div><div><small>If it goes wrong</small><span>${META[t.type][3]}</span></div></div></details>`:''}${res?`<section>${res}</section>`:''}<form id="tf" onsubmit="return false"><fieldset ${t.done?'disabled':''} style="border:0;padding:0;margin:0">${tt.render(t)}</fieldset></form>
  ${t.done?'':`<section><p class="err" id="taskerr"></p><div class="row"><button class="btn" type="button" data-act="submit">${solo?'Submit':'Submit and close'}</button>${solo?'':'<span class="small muted">Check the knowledge base. Every company\'s policy is different.</span>'}</div><div id="assessout" style="margin-top:12px"></div></section>`}${t.done&&solo?'<section><div id="assessout"></div></section>':''}</div>`}
 const fmtMin=m=>m>=60?Math.floor(m/60)+'h '+(m%60)+'m':m+'m';
@@ -2404,7 +2440,7 @@ async function submitTask(){const t=ACT;if(!t||t.done)return;const tt=TT[t.type]
  const hasDoc='doc' in a||'log' in a;const docd=(a.doc||a.log||[]).length>0;
  if(sh.ev&&sh.ev.audit&&hasDoc&&!docd){score-=10;notes.push(N(false,'Audit week: undocumented work was flagged by the auditors.'))}
  const esc_=a.dec==='escalate'||a.act==='escalate'||a.res==='outage'||a.dec==='procure'||a.res==='gateway';
- t.done={score:clamp(score,0,100),raw:res.score,notes,at:sh.clock,breached,excused,doc:hasDoc?docd:null,status:esc_?'Escalated':'Resolved'};t.status='done';CORP.mgrTask(t,sh);
+ t.done={score:clamp(score,0,100),raw:res.score,notes,at:sh.clock,breached,excused,doc:hasDoc?docd:null,status:esc_?'Escalated':'Resolved'};t.status='done';CORP.mgrTask(t,sh);CORP.collabDone(t);
  CORP.learn(t);if(t.proj){const pj=CORP.world(S.job).project;if(pj){pj.scores.push(t.done.score);pj.i++;if(pj.i>=pj.steps.length){const av=avg(pj.scores);S.rep[S.job.role]+=av>=70?10:0;sendMail({kind:'hr',co:sh.co,subject:'Project complete: '+pj.n,body:`<p>The project finished with an average score of ${av}%. ${av>=70?'Leadership noticed: +10 reputation.':'It was delivered, but quality fell short.'}</p>`});chatPush('team',coById(sh.co).mgr.name,`Project "${pj.n}" is complete (${av}%). ${av>=70?'Great job.':'We need to talk about quality.'}`);CORP.projDone(pj,av);CORP.world(S.job).project=null}}}
  if(t.type==='va_schedule'&&a.day!==''){sh.booked=sh.booked||[];sh.booked.push({day:t.data.days[+a.day],start:540+(+a.start)*30,dur:t.data.dur*30,title:t.title.replace(/^Set up an? /,'')})}
  const co=coById(sh.co),F=firstName(S.profile.name);
@@ -2420,8 +2456,8 @@ const EVENTS=[{k:'surge',roles:['cs'],t:'Complaint surge',txt:'A delivery partne
  {k:'audit',roles:RK,t:'Internal audit week',txt:'Auditors are sampling tickets for documentation. Document everything.',extra:0,audit:true},
  {k:'phishwave',roles:['it'],t:'Phishing campaign',txt:'Security has seen a phishing wave this morning. Expect reports from staff.',extra:1,force:'it_phish'}];
 function startShift(){const j=S.job;if(!j)return;if(CORP.leaveTake())return;const co=coById(j.co),pol=policy(co),tier=co.tier,lvl=j.level,D=DIFF[S.diff];const W=CORP.world(j);
- const evs=EVENTS.filter(e=>e.roles.includes(j.role));const ev=Math.random()<.3+tier*.07?pick(evs):null;
- let n=Math.min(12,3+tier+Math.floor(lvl/2)+(S.diff==='expert'?1:0)+(ev?ev.extra:0)+(j.restructure?1:0));if(j.restructure)j.restructure--;
+ const day=CORP.dayType(j,co,W);const evs=EVENTS.filter(e=>e.roles.includes(j.role));const ev=CORP.pickEvent(evs,tier,day,W);
+ let n=Math.min(12,3+tier+Math.floor(lvl/2)+(S.diff==='expert'?1:0)+(ev?ev.extra:0)+(j.restructure?1:0)+day.d);n=Math.max(2,n);if(j.restructure)j.restructure--;
  let seq=CORP.pickTypes(j.role,n,lvl,ev);
  if(ev&&ev.force)for(let i=0;i<Math.min(n,1+(ev.extra||0));i++)seq[i*2%n]=ev.force;
  CORP.teamBias(j,seq);const proj=CORP.project(j);const extra=[];if(proj&&proj.i<proj.steps.length)extra.push({type:proj.steps[proj.i],proj:true});
@@ -2431,17 +2467,17 @@ function startShift(){const j=S.job;if(!j)return;if(CORP.leaveTake())return;cons
   arrive:S.mode==='standard'?540:i<2?540+i*6:Math.round(540+(i-1)*(400/Math.max(1,tot-1))+rnd(-8,8)),sla:S.mode==='standard'?9999:Math.round(TT[type].sla*(1.25-tier*.08)*D.sla*(lvl>=3?.9:1)),status:'queued'}};
  const tasks=seq.map((type,i)=>{const t=mk(type,i,n);if(ev&&ev.k==='outage'&&type==='it_net'){t.data.sc='outage';t.data.related=rnd(6,14);t.data.body='Internet is down for me and everyone around me on the 3rd floor, at least 15 people.'}return t});
  extra.forEach((x,k)=>{const t=mk(x.type,1,n);t.arrive=S.mode==='standard'?540:560+k*30;if(S.mode!=='standard')t.sla*=3;if(x.proj){t.proj=true;t.title='Project step '+(proj.i+1)+'/'+proj.steps.length+': '+t.title}if(x.monthly){t.monthly=true;t.title='Monthly report: '+t.title}tasks.push(t)});
- tasks.sort((a,b)=>a.arrive-b.arrive);
+ CORP.varyTasks(tasks,day,ctx,W);tasks.sort((a,b)=>a.arrive-b.arrive);
  const last=j.scores[j.scores.length-1];const F=firstName(S.profile.name);const st=TONE[co.mgr.style]===undefined?co.mgr.style:(TONE[co.mgr.style]||pick(['Supportive','Strict','Demanding','Laid-back']));
- const greet={Supportive:`Morning ${F}! ${last>=80?'Great work last week, keep it up.':last!=null&&last<60?"Last week was tough. Shout if you need help, the KB is your friend.":'Have a good day.'}`,Strict:`Good morning. Policy first, speed second.${last!=null&&last<60?' I expect improvement on last week.':''}`,Demanding:`Busy day ahead. Keep the SLAs green.${last>=85?' Last week was solid. Do it again.':''}`,'Laid-back':`Hey ${F}, grab a coffee and ease in. The queue's yours.`}[st];
+ const greet0=CORP.vary('greet',GREET[st]||GREET.Supportive)(F)+(last>=85?' Last week was excellent.':last!=null&&last<60?' Last week was tough; let\'s turn it around.':'')+(day.k!=='normal'?' '+CORP.vary('day'+day.k,DAYLINE[day.k]):'');const greetOld={Supportive:`Morning ${F}! ${last>=80?'Great work last week, keep it up.':last!=null&&last<60?"Last week was tough. Shout if you need help, the KB is your friend.":'Have a good day.'}`,Strict:`Good morning. Policy first, speed second.${last!=null&&last<60?' I expect improvement on last week.':''}`,Demanding:`Busy day ahead. Keep the SLAs green.${last>=85?' Last week was solid. Do it again.':''}`,'Laid-back':`Hey ${F}, grab a coffee and ease in. The queue's yours.`}[st];const greet=greet0||greetOld;
  const C=id=>W.chars.find(c=>c.id===id);
- const chat=[{c:'general',w:C('hr').name+' (HR)',x:pick(['Reminder: open enrolment for benefits closes on the 30th.','Welcome to our new joiners this week!','The canteen now opens at 12:00 sharp.','Fire drill on Thursday at 11:00.','Payroll runs on the 25th. Check your bank details in the HR portal.'])},{c:'manager',w:co.mgr.name,x:greet}];
+ const chat=[{c:'general',w:C('hr').name+' (HR)',x:CORP.vary('hr',HRLINES)},{c:'manager',w:co.mgr.name,x:greet}];
  if(ev)chat.push({c:'team',w:co.mgr.name,x:`Heads-up: ${ev.txt}`});
  if(proj)chat.push({c:'team',w:co.mgr.name,x:`Project "${proj.n}" is at step ${Math.min(proj.i+1,proj.steps.length)} of ${proj.steps.length}, due week ${proj.due}.`});
  if(j.role==='va'&&W.exec.missed.length)chat.push({c:'exec',w:co.ceo,x:`After last week's issue with "${W.exec.missed[W.exec.missed.length-1]}", I need everything double-checked today.`});
  const sen=C('senior');if(sen.mem.length&&Math.random()<.5)chat.push({c:'senior',w:sen.name,x:`Following up on what you asked me about last time. Did it work out?`});
  if(j.weeks===0)chat.push({c:'manager',w:co.mgr.name,x:`Welcome to ${co.name}! Your probation is ${j.probation} weeks. Read the knowledge base before acting, because our policies are specific. ${sen.name} is our most experienced person, so ask them anything.`});
- S.shift={co:co.id,role:j.role,tier,level:lvl,clock:540,tasks,chat,ev,app:'dash',sel:null,kb:true,paused:false,lunch:false,booked:[],unread:{manager:1,team:ev?1:0,general:1},chan:'manager',scratch:{},notes:[],pending:[]};
+ S.shift={day,co:co.id,role:j.role,tier,level:lvl,clock:540,tasks,chat,ev,app:'dash',sel:null,kb:true,paused:false,lunch:false,booked:[],unread:{manager:1,team:ev?1:0,general:1},chan:'manager',scratch:{},notes:[],pending:[]};
  CORP.mailDay(j);CORP.team(j);CORP.colRequest(S.shift);CORP.meetPlan(S.shift);BELL=0;VIEW='shift';ACT=null;persist();render();toast('Clocked in at 09:00');}
 function curTask(){const sh=S.shift;return sh&&sh.sel?sh.tasks.find(t=>t.id===sh.sel)||null:null}
 function chatPush(c,w,x){const sh=S.shift;sh.chat.push({c,w,x,at:sh.clock});sh.unread[c]=(sh.unread[c]||0)+1;if(sh.app!=='chat')toast(`${w}: ${x.slice(0,70)}`);updateDock()}
