@@ -294,3 +294,4 @@ details>summary::-webkit-details-marker{display:none}
  .terminput{display:flex;gap:8px;min-width:0;max-width:100%}.terminput input{min-width:0;flex:1 1 auto;width:auto}.terminput .btn{flex:none}
  .card.solo{width:auto;max-width:100vw;overflow-x:hidden}}
 html,body{overflow-x:hidden}
+.stressm i{background:#f59e0b!important}
