@@ -694,7 +694,7 @@ function IVrender(){const{co,qs,i}=IV;
 async function IVai(skip){const txt=skip?'':($('#ivtext')||{}).value||'';if(skip||txt.trim().length<20){IV.ai=0;IV.aiFb=skip?'Question skipped.':'Answer too short to assess.';IVrender();return}
  $('#iverr').textContent='The interviewer is considering your answer…';
  const g=CORP.rubric(IV.rub,txt);IV.ai=g.score;IV.aiFb=g.fb;
- const llm=await CORP.llm(`You are ${IV.co.mgr.name}, a ${IV.co.mgr.style.toLowerCase()} hiring manager. A candidate answered "${IV.q5}" with: """${txt.slice(0,1200)}""". Our scoring panel gave ${g.score}/10; strengths: ${g.hit.join(', ')||'none'}; missing: ${g.miss.join(', ')||'nothing'}. Write 1-2 sentences of spoken feedback to the candidate in second person that matches that score exactly. Do not mention a number.`);if(llm)IV.aiFb=llm;
+ const llm=await CORP.llm(`You are ${IV.co.mgr.name}, a ${IV.co.mgr.style.toLowerCase()} hiring manager. A candidate answered "${IV.q5}" with: """${txt.slice(0,1200)}""". Our scoring panel gave ${g.score}/10; strengths: ${g.hit.join(', ')||'none'}; missing: ${g.miss.join(', ')||'nothing'}. Write 1-2 sentences of spoken feedback to the candidate in second person that matches that score exactly. Do not mention a number. Reply with only the feedback.`);const fb=CORP.cleanLine(llm,null,400);if(fb)IV.aiFb=fb;
  IVrender()}
 function IVfinish(){const{a,co,qs,ans}=IV;const right=qs.filter((q,i)=>ans[i]===q.a).length;const pts=right+(IV.open?(IV.ai||0)/10:0);
  const tier=co.tier,need=tier>=4?(IV.open?3.6:4):3;const pass=pts>=need;a.interview=Math.round(pts/(qs.length+(IV.open?1:0))*100);
@@ -774,6 +774,12 @@ function endOfWeek(day){const j=S.job,co=coById(j.co),ev=[];const sc=day.score;
    ===================================================================== */
 const CORP={};
 /* ---- LLM gateway with daily quota, cache and silent fallback ---- */
+/* AI output must be an in-character line; anything meta, a refusal, or missing facts falls back to the built-in engine */
+CORP.cleanLine=(out,fallback,maxLen=280)=>{if(!out)return fallback;let x=String(out).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g,'').replace(/^(customer|reply|response|agent)\s*:\s*/i,'').replace(/^[A-Z][a-z]+ [A-Z][a-z]+\s*:\s*/,'').trim();
+ const meta=/\b(as an ai|language model|i can'?t help|i cannot help|i can'?t assist|i'?m sorry,? but i|i won'?t|i'?d rather not|rewrite|rewritten|here'?s a|here is a|version|in (an?|the) .{0,20}voice|this message|the message|as framed|stylistic|role-?play|simulation|training tool|tell me which|i can help with)\b/i;
+ if(meta.test(x)||x.length>maxLen||x.split(/\n/).length>3)return fallback;
+ const nums=(String(fallback).match(/[A-Z]{2,}-\d+|\d{3,}/g)||[]);if(nums.some(n=>!x.includes(n)))return fallback;
+ return x};
 CORP.llm=async(prompt,opts={})=>{if(!CLOUD.ai)return null;const day=new Date().toISOString().slice(0,10);S.aiq=S.aiq&&S.aiq.day===day?S.aiq:{day,n:0};if(S.aiq.n>=60)return null;
  try{S.aiq.n++;const r=await CLOUD.ai(prompt,{modelTier:'quick',cache:false,...opts});const t=String(r&&r.text||'').trim();return t?t.slice(0,600):null}catch(e){return null}};
 
@@ -1664,7 +1670,7 @@ async function liveCustomer(t){t.st.req=true;const d=t.data,stat=$('#livestat');
 function liveSend(){const t=ACT,i=$('#liveinput');if(!t||!i||!i.value.trim()||t.st.req)return;t.data.log.push({r:'a',x:i.value.trim().slice(0,800)});i.value='';
  if(t.type==='cs_chat'){$('#livelog').innerHTML=TT.cs_chat.logHTML(t);const line=CORP.custTurn(t);t.st.req=true;const stat=$('#livestat');if(stat)stat.textContent='Customer is typing…';
   const done=x=>{t.data.log.push({r:'c',x});t.st.req=false;if(ACT===t){$('#livelog').innerHTML=TT.cs_chat.logHTML(t);const s2=$('#livestat');if(s2)s2.textContent=t.st.resolved?'The customer seems satisfied. Submit to close the chat.':TT.cs_chat.ready(t)?'Submit when resolved, or keep chatting.':''}};
-  CORP.llm(`Rewrite this customer chat message in a natural Nigerian customer's voice (${t.data.vip?'VIP, ':''}${t.st.mood<35?'angry':t.st.mood<65?'frustrated':'calmer'}). Keep every fact and number. One or two sentences, no quotes: "${line}"`).then(r=>done(r||line));return}
+  CORP.llm(`You write dialogue for a customer-service training game. A fictional customer${t.data.vip?' (a VIP account holder)':''} is ${t.st.mood<35?'upset':t.st.mood<65?'impatient':'calming down'} in a live chat with a support agent. The game's script says the customer's next message is: "${line}". Reply with ONLY that customer's next chat message, said naturally in plain English, keeping every fact and reference number exactly. One or two short sentences. No quotation marks, no labels, no notes.`).then(r=>done(CORP.cleanLine(r,line)));return}
  $('#livelog').innerHTML=TT.cs_live.logHTML(t);liveCustomer(t)}
 
 async function submitTask(){const t=ACT;if(!t||t.done)return;const tt=TT[t.type];const f=$('#tf'),err=$('#taskerr');
@@ -1901,8 +1907,8 @@ async function chatSend(){const sh=S.shift,i=$('#chatin');if(!i||!i.value.trim()
  if(CORP.intent(txt)==='rude'){sh.rude=(sh.rude||0)+1;if(c.rel!=null)c.rel=clamp(c.rel-6,0,100)}let reply=CORP.reply(c,txt);if(c.id==='manager'&&['deadline','workload'].includes(CORP.intent(txt))&&!sh.flaggedDelay){sh.flaggedDelay=true;CORP.mgrAdj(S.job,'communication',2,'Flagged a delay or workload problem early')}
  if(reply==null){sh.pending.push({at:sh.clock+rnd(60,150),c:sh.chan,w:c.name,x:pick(['Sorry for the slow reply, we\'re swamped. Raise a ticket and we\'ll get to it.','Picked this up now. Can you send the details in the ticket?','Following up: this is in our queue for tomorrow.'])});return}
  const mem=c.mem.slice(-3).map(m=>m.x).join(' | ');
- const llm=await CORP.llm(`You are ${c.name}, ${c.role} at ${co.name} (${co.ind}). Personality: ${STYLES[c.style]||c.style}. Relationship with the employee: ${c.rel}/100. Things they said to you before: ${mem||'none'}. The employee (${S.profile.name}, ${titleOf(sh.role,sh.level)}) writes: "${txt}". Here is the reply the game has decided on: "${reply}". Rewrite it in your own voice in 1-2 short chat sentences. Keep the meaning; don't add promises, scores, pay or promotions, and don't do their tickets for them.`);
- if(!S.shift)return;sh.chat.push({c:sh.chan,w:c.name,x:llm||reply,at:sh.clock});if(sh.app==='chat')renderMain();else{sh.unread[sh.chan]=(sh.unread[sh.chan]||0)+1;updateDock()}}
+ const llm=await CORP.llm(`You are ${c.name}, ${c.role} at ${co.name} (${co.ind}). Personality: ${STYLES[c.style]||c.style}. Relationship with the employee: ${c.rel}/100. Things they said to you before: ${mem||'none'}. The employee (${S.profile.name}, ${titleOf(sh.role,sh.level)}) writes: "${txt}". Here is the reply the game has decided on: "${reply}". Reply with ONLY your chat message in your own voice, 1-2 short sentences, keeping the meaning. Don't add promises, scores, pay or promotions, and don't do their tickets for them. No labels or notes.`);
+ if(!S.shift)return;sh.chat.push({c:sh.chan,w:c.name,x:CORP.cleanLine(llm,reply),at:sh.clock});if(sh.app==='chat')renderMain();else{sh.unread[sh.chan]=(sh.unread[sh.chan]||0)+1;updateDock()}}
 
 /* ---------- CV builder ---------- */
 let DRAFT=null;

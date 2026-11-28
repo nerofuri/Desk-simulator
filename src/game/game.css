@@ -287,3 +287,10 @@ details>summary::-webkit-details-marker{display:none}
 .pipdoc{border:1px solid #fecaca;background:linear-gradient(#fff,#fff8f8)}
 .inc{padding:10px 0;border-top:1px solid var(--line,#e5e7eb)}.inc:first-of-type{border-top:0}
 .taskwrap>.card{margin-bottom:14px}
+
+/* phones: nothing may push the page wider than the screen */
+@media(max-width:1000px){.solo,.solo .tasksheet,.solo section,.solo header,.tasksheet,.taskwrap,.chat{min-width:0;max-width:100%;box-sizing:border-box}
+ .bub{max-width:86%;overflow-wrap:anywhere;word-break:break-word}
+ .terminput{display:flex;gap:8px;min-width:0;max-width:100%}.terminput input{min-width:0;flex:1 1 auto;width:auto}.terminput .btn{flex:none}
+ .card.solo{width:auto;max-width:100vw;overflow-x:hidden}}
+html,body{overflow-x:hidden}
