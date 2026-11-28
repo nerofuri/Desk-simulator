@@ -256,3 +256,23 @@ details>summary::-webkit-details-marker{display:none}
  .bellpanel{position:fixed;left:8px;right:8px;top:60px;width:auto}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* step-1 UI: brand marks, Gmail-style mail list */
+.brandmark{flex:none;border-radius:10px;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.cotag{color:var(--muted);font-style:italic;margin-top:1px}
+.mrow{display:flex!important;gap:11px;align-items:flex-start}
+.mav{flex:none;width:34px;height:34px;border-radius:50%;color:#fff;font:600 13px/34px system-ui,sans-serif;text-align:center;letter-spacing:.02em}
+.mtxt{min-width:0;flex:1}
+.mtop{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.mtop b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mtime{color:var(--muted);font-size:12px;flex:none}
+.mrow .t{font-size:13.5px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+.mrow.unread .t,.mrow.unread .mtop b{font-weight:700}
+.mrow.unread{box-shadow:inset 3px 0 0 var(--acc,#16a34a)}
+.msnip{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 4px}
+.mrow .m:empty{display:none}
+.mstar{color:#f59e0b}.mflag{color:#dc2626}
+.emptyx .emptyico{width:56px;height:56px;margin:0 auto 12px;border-radius:16px;background:var(--panel2,#f1f5f9);display:grid;place-items:center;opacity:.8}
+.emptyx .emptyico svg{width:28px;height:28px}
+@media(min-width:1001px){#toasts .toast:nth-last-child(n+3){display:none}}
+@media(max-width:1000px){.clockbox #prog{display:none}.clockbox{padding:6px 10px;flex:none}.inshift .top>.chip{display:none}.top .stat{min-width:0}.top .stat span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:44vw}}
