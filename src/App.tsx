@@ -113,11 +113,11 @@ function Game({ user }: { user: User }) {
   }, [user]);
   return (
     <>
-      <div id="small"><div><h2>Desk Simulator runs on a laptop or PC</h2><p>The workstation needs a screen at least 1024px wide.</p></div></div>
+      <div id="small"><div style={{ maxWidth: 340 }}><div className="auth-logo" style={{ justifyContent: 'center', marginBottom: 22, color: '#fff' }}><b style={{ display: 'grid', placeItems: 'center', width: 34, height: 34, borderRadius: 9, background: '#b8f5d0', color: '#0b0f0d', fontSize: 14 }}>DS</b>Desk Simulator</div><h2>Open this on a laptop or PC</h2><p style={{ color: '#b9c6bf' }}>You're signed in as {user.name}. The office desktop needs a bigger screen, so continue on your computer. Your progress is saved to your account.</p><button onClick={() => setOpen(true)} style={{ marginTop: 18, height: 46, padding: '0 22px', borderRadius: 12, border: '1px solid #ffffff33', background: 'transparent', color: '#fff', font: '600 15px Inter,sans-serif' }}>Account &amp; log out</button></div></div>
       <div id="app"></div>
       <div id="modal"></div>
       <div id="toasts"></div>
-      <button onClick={() => setOpen(true)} title="Account" className="fixed left-3 bottom-3 z-40 rounded-full bg-ink text-mint w-11 h-11 font-display font-bold border border-neutral-700">{user.name.split(' ').map(w => w[0]).slice(0, 2).join('')}</button>
+      <button onClick={() => setOpen(true)} title="Account" style={{ zIndex: 120 }} className="fixed left-3 bottom-3 rounded-full bg-ink text-mint w-11 h-11 font-display font-bold border border-neutral-700">{user.name.split(' ').map(w => w[0]).slice(0, 2).join('')}</button>
       {open && <Account user={user} onClose={() => setOpen(false)} />}
     </>
   );
@@ -130,7 +130,7 @@ function Account({ user, onClose }: { user: User; onClose: () => void }) {
   useEffect(load, []);
   const careers: Record<string, string> = { cs: 'Customer Care', it: 'IT Help Desk', va: 'Virtual Assistant' };
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 grid place-items-center p-6" onClick={onClose}>
+    <div className="fixed inset-0 bg-black/60 grid place-items-center p-6" style={{ zIndex: 130 }} onClick={onClose}>
       <div className="bg-white rounded-2xl p-7 w-full max-w-lg max-h-[90vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-start"><div><h2 className="font-display text-2xl m-0">{user.name}</h2><p className="text-neutral-500 m-0">{user.email}</p></div><button onClick={onClose} className="border rounded-lg px-3 py-1">Close</button></div>
         {usage && <p className="text-sm mt-4">CORP AI calls today: <b>{usage.aiCallsToday}</b> / {usage.aiLimit}. When the limit is reached the built-in engine takes over.</p>}
