@@ -132,7 +132,6 @@ function Account({ user, onClose }: { user: User; onClose: () => void }) {
     <div className="fixed inset-0 bg-black/60 grid place-items-center p-6" style={{ zIndex: 130 }} onClick={onClose}>
       <div className="bg-white rounded-2xl p-7 w-full max-w-lg max-h-[90vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-start"><div><h2 className="font-display text-2xl m-0">{user.name}</h2><p className="text-neutral-500 m-0">{user.email}</p></div><button onClick={onClose} className="border rounded-lg px-3 py-1">Close</button></div>
-        {usage && <p className="text-sm mt-4">CORP AI calls today: <b>{usage.aiCallsToday}</b> / {usage.aiLimit}. When the limit is reached the built-in engine takes over.</p>}
         <h3 className="font-display mt-6 mb-2">Private CVs</h3>
         {cvs.length ? cvs.map(c => <div key={c.career} className="flex justify-between items-center py-2 border-b text-sm"><span>{careers[c.career]}: {c.filename} ({Math.round(c.size / 1024)} KB)</span><span className="flex gap-2"><a href={`/api/cv/${c.career}`} className="underline">Download</a><button onClick={() => api(`/api/cv/${c.career}`, { method: 'DELETE' }).then(load)} className="text-red-700 underline bg-transparent border-0">Delete</button></span></div>) : <p className="text-sm text-neutral-500">No CVs uploaded.</p>}
         <h3 className="font-display mt-6 mb-2">Save backups</h3>
