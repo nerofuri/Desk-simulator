@@ -80,8 +80,7 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
             {mode === 'recover' && <button type="button" className="linkbtn" onClick={() => go('login')}>Back to sign in</button>}
             {mode === 'register' && <span>Already have an account? <button type="button" className="linkbtn" onClick={() => go('login')}>Sign in</button></span>}
           </div>
-          <div className="priv"><span>🔒</span><span>Your CV, progress and records are private to your account. Passwords are stored hashed, never in plain text.</span></div>
-        </form>
+                  </form>
       </section>
     </div>
   );
