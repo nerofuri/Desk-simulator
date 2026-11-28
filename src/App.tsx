@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, installPlatform, type User } from './platform';
+import './auth.css';
 
 type Mode = 'login' | 'register' | 'recover';
 
@@ -7,18 +8,22 @@ export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [code, setCode] = useState<string | null>(null);
   useEffect(() => { api<{ user: User }>('/api/me').then(r => setUser(r.user)).catch(() => setUser(null)); }, []);
-  if (user === undefined) return <div className="min-h-screen grid place-items-center font-display text-lg">Loading…</div>;
+  if (user === undefined) return <div className="auth" style={{ gridTemplateColumns: '1fr', placeItems: 'center' }}><div className="auth-logo"><b>DS</b>Desk Simulator</div></div>;
   if (code) return <RecoveryCode code={code} onDone={() => setCode(null)} />;
   if (!user) return <Auth onAuthed={(u, c) => { setUser(u); if (c) setCode(c); }} />;
   return <Game user={user} />;
 }
 
 function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void }) {
-  const [mode, setMode] = useState<Mode>('login');
+  const [mode, setMode] = useState<Mode>('register');
   const [f, setF] = useState({ name: '', email: '', password: '', code: '' });
+  const [show, setShow] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const go = (m: Mode) => { setMode(m); setErr(''); };
+  const pw = f.password;
+  const strength = [pw.length >= 8, /[A-Z]/.test(pw) && /[a-z]/.test(pw), /\d/.test(pw), /[^A-Za-z0-9]/.test(pw) || pw.length >= 14].filter(Boolean).length;
   async function submit(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
@@ -27,47 +32,74 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
       if (mode === 'recover') { const r = await api<{ recoveryCode: string }>('/api/auth/recover', { method: 'POST', body: { email: f.email, code: f.code, password: f.password } }); const me = await api<{ user: User }>('/api/me'); onAuthed(me.user, r.recoveryCode); }
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   }
-  const input = 'w-full rounded-lg border border-neutral-300 bg-white px-3 py-2.5 text-base';
+  const title = mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Start your career' : 'Recover your account';
+  const sub = mode === 'login' ? 'Sign in to pick up where you clocked out.' : mode === 'register' ? 'Create a free account. Your first day starts with a CV.' : 'Use the recovery code you saved when you signed up.';
   return (
-    <div className="min-h-screen grid lg:grid-cols-2">
-      <div className="bg-mint text-[#0a3a22] p-10 lg:p-16 flex flex-col justify-between gap-10">
-        <div className="font-display font-bold text-xl flex items-center gap-2"><span className="inline-grid place-items-center w-8 h-8 rounded-md bg-ink text-mint text-sm">CL</span>CORP LIFE SIMULATOR</div>
+    <div className="auth">
+      <section className="auth-hero">
+        <div className="auth-logo"><b>DS</b>Desk Simulator</div>
         <div>
-          <h1 className="font-display font-bold text-5xl leading-none m-0">Get hired. Do the job. Build a career.</h1>
-          <p className="text-lg mt-5 max-w-lg">A realistic workplace simulator for Customer Care, IT Help Desk and Virtual Assistant careers, with work graded against real company policy.</p>
+          <h1>Get hired.<br />Do the job.<br /><em>Build a career.</em></h1>
+          <p className="lead">A realistic office simulator. Apply with your CV, get hired on merit, then handle real customer, IT and executive work, graded on company policy.</p>
         </div>
-        <p className="text-sm m-0">Your CV, progress and records are private to your account.</p>
-      </div>
-      <div className="p-10 lg:p-16 flex items-center">
-        <form onSubmit={submit} className="w-full max-w-md space-y-4">
-          <div className="flex gap-2">
-            {(['login', 'register', 'recover'] as Mode[]).map(m => (
-              <button type="button" key={m} onClick={() => { setMode(m); setErr(''); }} className={`rounded-full px-4 py-2 text-sm font-semibold border ${mode === m ? 'bg-ink text-white border-ink' : 'bg-transparent border-neutral-300'}`}>
-                {m === 'login' ? 'Sign in' : m === 'register' ? 'Create account' : 'Recover account'}
-              </button>))}
+        <div className="auth-careers"><span><i />Customer Care</span><span><i />IT Help Desk</span><span><i />Virtual Assistant</span></div>
+        <div className="auth-stats"><div><b>35</b><span>kinds of real work</span></div><div><b>12</b><span>companies, 5 tiers</span></div><div><b>7</b><span>career levels</span></div></div>
+        <div className="auth-desk" aria-hidden="true">
+          <div className="bar"><i /><i /><i /><span>Corvane Bank · Help Desk · 10:42</span></div>
+          <div className="body">
+            <div className="dock"><i className="on" /><i /><i /><i /><i /></div>
+            <div className="q">
+              <div className="on"><b>Refund request: headphones</b><span>CS-48211</span><span className="chip a">32m</span></div>
+              <div><b>VIP complaint: Precious</b><span>CS-10622</span><span className="chip r">Breached</span></div>
+              <div><b>Cancellation request</b><span>CS-34365</span><span className="chip g">Resolved</span></div>
+            </div>
+            <div className="chat">
+              <div className="c">My refund still hasn't arrived and this is the third time I'm asking.</div>
+              <div className="a">I'm sorry, Ada. I've checked: it was issued Tuesday and will reach you within 2 working days.</div>
+              <div className="score">✓ Verified · empathy · timeline: 94%</div>
+            </div>
           </div>
-          <h2 className="font-display text-3xl m-0">{mode === 'login' ? 'Welcome back' : mode === 'register' ? 'Create your account' : 'Recover your account'}</h2>
-          {mode === 'register' && <label className="block"><span className="text-sm font-medium">Full name</span><input className={input} value={f.name} onChange={set('name')} autoComplete="name" required /></label>}
-          <label className="block"><span className="text-sm font-medium">Email</span><input className={input} type="email" value={f.email} onChange={set('email')} autoComplete="email" required /></label>
-          {mode === 'recover' && <label className="block"><span className="text-sm font-medium">Recovery code</span><input className={input + ' font-mono uppercase'} value={f.code} onChange={set('code')} placeholder="XXXX-XXXX-XXXX-XXXX" required /></label>}
-          <label className="block"><span className="text-sm font-medium">{mode === 'recover' ? 'New password' : 'Password'}</span><input className={input} type="password" minLength={8} value={f.password} onChange={set('password')} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required /></label>
-          {err && <p className="text-red-700 font-semibold text-sm m-0">{err}</p>}
-          <button disabled={busy} className="w-full rounded-lg bg-ink text-white font-semibold py-3 disabled:opacity-50">{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : 'Reset password'}</button>
+        </div>
+      </section>
+      <section className="auth-side">
+        <form className="auth-card" onSubmit={submit}>
+          {mode !== 'recover' && <div className="seg" role="tablist"><button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() => go('register')}>Create account</button><button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => go('login')}>Sign in</button></div>}
+          <h2>{title}</h2>
+          <p className="sub">{sub}</p>
+          {err && <div className="err" role="alert">{err}</div>}
+          {mode === 'register' && <label className="fld"><span>Full name</span><input value={f.name} onChange={set('name')} autoComplete="name" placeholder="e.g. Ada Okoro" required /></label>}
+          <label className="fld"><span>Email</span><input type="email" value={f.email} onChange={set('email')} autoComplete="email" placeholder="you@example.com" required /></label>
+          {mode === 'recover' && <label className="fld"><span>Recovery code</span><input className="mono" value={f.code} onChange={set('code')} placeholder="XXXX-XXXX-XXXX-XXXX" required /></label>}
+          <label className="fld"><span>{mode === 'recover' ? 'New password' : 'Password'}</span>
+            <div className="inp"><input type={show ? 'text' : 'password'} minLength={8} value={pw} onChange={set('password')} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} placeholder={mode === 'login' ? 'Your password' : 'At least 8 characters'} required /><button type="button" className="eye" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</button></div>
+            {mode !== 'login' && <><div className="meter4">{[0, 1, 2, 3].map(i => <i key={i} className={i < strength ? 'on' : ''} />)}</div><small>{pw.length < 8 ? 'Use 8 or more characters.' : strength >= 3 ? 'Strong password.' : 'Add numbers, capitals or symbols to make it stronger.'}</small></>}
+          </label>
+          <button className="primary" disabled={busy}>{busy && <span className="spin" />}{busy ? 'Please wait' : mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : 'Reset password'}</button>
+          <div className="auth-foot">
+            {mode === 'login' && <button type="button" className="linkbtn" onClick={() => go('recover')}>Forgot your password?</button>}
+            {mode === 'recover' && <button type="button" className="linkbtn" onClick={() => go('login')}>Back to sign in</button>}
+            {mode === 'register' && <span>Already have an account? <button type="button" className="linkbtn" onClick={() => go('login')}>Sign in</button></span>}
+          </div>
+          <div className="priv"><span>🔒</span><span>Your CV, progress and records are private to your account. Passwords are stored hashed, never in plain text.</span></div>
         </form>
-      </div>
+      </section>
     </div>
   );
 }
 
 function RecoveryCode({ code, onDone }: { code: string; onDone: () => void }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <div className="min-h-screen grid place-items-center p-8 bg-neutral-100">
-      <div className="max-w-md bg-white rounded-2xl p-8 shadow">
-        <h2 className="font-display text-2xl m-0">Save your recovery code</h2>
-        <p className="text-neutral-600">It's the only way to reset your password. It is shown once and stored only as a hash.</p>
-        <div className="font-mono text-2xl text-center bg-mint rounded-xl py-4 my-4 tracking-wider">{code}</div>
-        <button onClick={onDone} className="w-full rounded-lg bg-ink text-white font-semibold py-3">I've saved it, continue</button>
-      </div>
+    <div className="auth" style={{ gridTemplateColumns: '1fr' }}>
+      <section className="auth-side" style={{ background: 'var(--ink)', minHeight: '100vh' }}>
+        <div className="auth-card">
+          <h2>Save your recovery code</h2>
+          <p className="sub">It's the only way back in if you forget your password. We show it once and store only a scrambled copy.</p>
+          <div className="codebox">{code}</div>
+          <button type="button" className="ghost" onClick={() => navigator.clipboard?.writeText(code).then(() => setCopied(true)).catch(() => {})}>{copied ? 'Copied ✓' : 'Copy code'}</button>
+          <button type="button" className="primary" onClick={onDone}>I've saved it, continue</button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -82,7 +114,7 @@ function Game({ user }: { user: User }) {
   }, [user]);
   return (
     <>
-      <div id="small"><div><h2>CORP LIFE runs on a laptop or PC</h2><p>The workstation needs a screen at least 1024px wide.</p></div></div>
+      <div id="small"><div><h2>Desk Simulator runs on a laptop or PC</h2><p>The workstation needs a screen at least 1024px wide.</p></div></div>
       <div id="app"></div>
       <div id="modal"></div>
       <div id="toasts"></div>
