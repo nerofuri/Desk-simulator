@@ -217,19 +217,20 @@ async function openAICompat(url: string, key: string, model: string, messages: u
   const j = await r.json() as { choices?: { message?: { content?: string } }[] };
   return String(j.choices?.[0]?.message?.content ?? '').trim();
 }
-async function runModel(env: Env, messages: unknown[], max_tokens: number): Promise<string> {
+async function runModel(env: Env, messages: unknown[], max_tokens: number): Promise<string> { return (await runModelInfo(env, messages, max_tokens)).text; }
+async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): Promise<{ text: string; provider: string; errors: string[] }> {
   const errors: string[] = [];
   if (env.GROQ_API_KEY) {
-    try { const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages, max_tokens); if (t) return t; }
+    try { const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages, max_tokens); if (t) return { text: t, provider: 'Groq · ' + (env.GROQ_MODEL || 'llama-3.3-70b-versatile'), errors }; }
     catch (e) { errors.push(String(e)); }
   }
   if (env.GEMINI_API_KEY) {
-    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, max_tokens); if (t) return t; }
+    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, max_tokens); if (t) return { text: t, provider: 'Google Gemini · ' + (env.GEMINI_MODEL || 'gemini-flash-latest'), errors }; }
     catch (e) { errors.push(String(e)); }
   }
   if (env.AI) {
     const out = await env.AI.run((env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct') as any, { messages, max_tokens } as any) as { response?: string };
-    return String(out?.response ?? '').trim();
+    return { text: String(out?.response ?? '').trim(), provider: 'Cloudflare Workers AI · ' + (env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct'), errors };
   }
   throw new Error('All AI providers failed: ' + errors.join('; '));
 }
@@ -331,6 +332,16 @@ async function getRecord({ env, user }: Ctx) {
   return json({ careers: careers.results, jobs: jobs.results, recent: recent.results });
 }
 
+/* one small request through the provider chain, so the owner can check which AI is live */
+async function aiStatus({ env }: Ctx) {
+  const configured = { groq: !!env.GROQ_API_KEY, gemini: !!env.GEMINI_API_KEY, workersAI: !!env.AI };
+  const t0 = now();
+  try {
+    const r = await runModelInfo(env, [{ role: 'system', content: GAME_GUIDE }, { role: 'user', content: 'You are a customer of QuickBasket Stores whose order ORD-10421 is two days late. Write your first chat message to the support agent, keeping the order number exactly.' }], 80);
+    return json({ ok: true, provider: r.provider, sample: r.text.slice(0, 300), ms: now() - t0, configured, skipped: r.errors.map(e => e.replace(/key=[^&\s]+/g, 'key=…')) });
+  } catch (e) { return json({ ok: false, error: String((e as Error).message || e).slice(0, 300), configured, ms: now() - t0 }); }
+}
+
 async function logError(env: Env, route: string, e: unknown) {
   try { await env.DB.prepare('INSERT INTO errors (at, route, message) VALUES (?, ?, ?)').bind(now(), route, String((e as Error)?.message ?? e).slice(0, 500)).run(); } catch { /* ignore */ }
 }
@@ -353,6 +364,7 @@ const routes: [string, RegExp, Handler, boolean][] = [
   ['DELETE', /^\/api\/cv\/(cs|it|va)$/, deleteCv, true],
   ['DELETE', /^\/api\/account$/, deleteAccount, true],
   ['POST', /^\/api\/ai$/, ai, true],
+  ['GET', /^\/api\/ai\/status$/, aiStatus, true],
   ['GET', /^\/api\/usage$/, usage, true],
   ['POST', /^\/api\/record$/, putRecord, true],
   ['GET', /^\/api\/record$/, getRecord, true],

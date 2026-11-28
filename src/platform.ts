@@ -49,6 +49,9 @@ export function installPlatform(user: User) {
     use: async (name: string) => (name === 'db' ? db : name === 'user' ? { id: async () => user.id } : name === 'sample' ? sample : null),
   };
 
+  // Settings → Test AI connection: which provider answers on this server
+  w.__aiStatus = () => fetch('/api/ai/status', { credentials: 'same-origin' }).then(r => r.json());
+
   // Weekly reviews and employment history go to D1 so the career record survives save resets.
   w.__onRecord = (r: unknown) => {
     fetch('/api/record', { method: 'POST', body: JSON.stringify(r), credentials: 'same-origin', headers: { 'content-type': 'application/json' } }).catch(() => {});
