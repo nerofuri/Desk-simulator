@@ -432,3 +432,9 @@ table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:va
 .welcome .left .logo{color:#fff}.welcome .left .logo b{background:var(--brand);color:#fff}
 
 .acctav{border:0;background:none;padding:0;border-radius:50%}.acctav:hover .av{box-shadow:0 0 0 3px rgba(96,165,250,.45)}
+.ivhead{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line)}.ivhead b{display:block}.ivhead small{color:var(--muted)}.ivhead .chip{margin-left:auto}
+.ivchat{display:flex;flex-direction:column;gap:8px;max-height:46vh;overflow:auto;margin-top:12px;padding-right:4px}
+.rstrack{display:flex;align-items:center;flex-wrap:wrap;gap:4px}.rstrack i{width:10px;height:1px;background:var(--line)}
+.rsst{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.rsst.ok{background:var(--goodbg);color:var(--good);border-color:transparent}.rsst.fail{background:var(--badbg);color:var(--bad);border-color:transparent}.rsst.now{background:var(--brandbg);color:var(--brand);border-color:var(--brand)}
+
