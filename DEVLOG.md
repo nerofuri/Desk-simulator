@@ -70,3 +70,9 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 - Optional weekly objectives (rotate, +2 rep each, no penalty for skipping).
 - Personal goals (up to 3) with progress bars.
 - Seasonal events keyed to game weeks: training week, recognition week, anniversary, annual reviews, conference, recruitment campaign.
+
+## Game setup and stepping away
+- Choosing/switching a career (and once per login) opens Game setup: difficulty, timer (Standard / Relaxed half-speed / No clock), auto-pause delay.
+- Shift auto-pauses when the tab is hidden or after 2/5/10 idle minutes (or never); clock jumps are capped.
+- Pause button moved next to the clock; phone top bar fixed.
+- AI system line now includes a 2-sentence description of the game.

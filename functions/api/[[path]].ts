@@ -236,7 +236,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
 }
 
 /* ---------- short system line (no long game guide, to keep requests small) ---------- */
-const BASE_RULES = 'Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
+const BASE_RULES = 'Desk Simulator is an office-career game set mostly in Nigeria: the player works Customer Support, IT Help Desk or Virtual Assistant jobs at fictional companies, handling tickets, chats, emails and meetings under each company\'s own policies. You voice the customers, colleagues and managers they deal with; people react realistically to what the player actually writes and never do the player\'s work for them. Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
 
 /* ---------- AI gateway ---------- */
 async function ai({ req, env, user, ctx }: Ctx) {
