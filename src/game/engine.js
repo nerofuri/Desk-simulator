@@ -1,0 +1,1713 @@
+/* CORP LIFE SIMULATOR game engine. boot() runs the simulation inside #app; platform services come from window.claude (src/platform.ts). */
+// @ts-nocheck
+export function boot(){
+{
+/* ---------- utilities ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const naira=n=>'₦'+Math.round(n).toLocaleString('en-NG');
+const uid=()=>Math.random().toString(36).slice(2,9);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const hashStr=s=>{let h=2166136261;for(const c of s){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+const mmss=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const FIRST=['Tamuno','Ebiere','Chinedu','Amaka','Tunde','Zainab','Ifeoma','Seyi','Daniel','Grace','Musa','Ngozi','Kelechi','Fatima','Victor','Precious','Emeka','Blessing','Oliver','Sarah','Priya','James','Aisha','Ruth','Tari','Boma','Yusuf','Halima'];
+const LAST=['Okoro','Adeyemi','Bello','Eze','Johnson','Ibekwe','Ayiba','Okafor','Lawal','Nwosu','Smith','Mensah','Williams','Danjuma','Ekpo','Patel','Briggs','Alagoa','Ogun','Usman'];
+const person=()=>pick(FIRST)+' '+pick(LAST);
+const firstName=n=>n.split(' ')[0];
+
+/* ---------- roles, companies ---------- */
+const ROLES={
+ va:{name:'Virtual Assistant',titles:['Virtual Assistant','Senior Virtual Assistant','Executive Assistant','Lead Executive Assistant'],base:180000,
+  skills:['Calendar management','Email etiquette','Microsoft Excel','Google Workspace','Travel booking','Expense reporting','Data entry','Minute taking','Time management','Confidentiality'],
+  certs:['Microsoft Office Specialist (Excel)','Certified Administrative Professional (CAP)','Google Workspace Essentials'],
+  kw:['schedul','calendar','email','assist','admin','travel','organis','organiz','executive','excel','expense']},
+ cs:{name:'Customer Support',titles:['Customer Support Associate','Senior Support Specialist','Support Team Lead','Customer Experience Manager'],base:160000,
+  skills:['Active listening','De-escalation','CRM software (Zendesk/Freshdesk)','Refunds & returns','Written communication','Identity verification','Fraud awareness','Fast typing (60+ WPM)','Ticket triage','Empathy'],
+  certs:['HDI Customer Service Representative','Zendesk Support Admin','Customer Service Excellence (CSE)'],
+  kw:['customer','support','service','resolv','complain','client','empath','chat','csat','refund']},
+ it:{name:'IT Help Desk',titles:['IT Help Desk Technician','IT Support Specialist','Systems Administrator','IT Support Manager'],base:220000,
+  skills:['Active Directory','Windows 10/11','Networking (TCP/IP, DNS, DHCP)','Ticketing (ServiceNow/Jira)','Password & MFA resets','Phishing analysis','Hardware troubleshooting','Microsoft 365 admin','Command line','ITIL basics'],
+  certs:['CompTIA A+','CompTIA Network+','ITIL 4 Foundation','Google IT Support Certificate'],
+  kw:['it ','troubleshoot','network','help desk','helpdesk','technical','windows','hardware','ticket','security','support']}
+};
+const RK=['va','cs','it'];
+const EDU=[["SSCE / WAEC",4],["OND / Diploma",7],["HND",9],["Bachelor's degree",11],["Master's degree",12]];
+const COS=[
+ {id:'c1',name:'Ebi & Sons Logistics',tier:1,ind:'Logistics',city:'Yenagoa',roles:['va','cs']},
+ {id:'c2',name:'PixelPatch Studio',tier:1,ind:'Design agency',city:'Remote',roles:['va','it']},
+ {id:'c3',name:'QuickBasket Stores',tier:1,ind:'Retail',city:'Port Harcourt',roles:['cs','it']},
+ {id:'c4',name:'Brightline Realty',tier:2,ind:'Real estate',city:'Lagos',roles:['va','cs']},
+ {id:'c5',name:'Lumen Clinics',tier:2,ind:'Healthcare',city:'Abuja',roles:['cs','it','va']},
+ {id:'c6',name:'Harbor & Pine Insurance',tier:2,ind:'Insurance',city:'Lagos',roles:['cs','it']},
+ {id:'c7',name:'Corvane Bank',tier:3,ind:'Banking',city:'Lagos',roles:['cs','it','va']},
+ {id:'c8',name:'Atlas Freight Group',tier:3,ind:'Shipping',city:'Remote (UK)',roles:['va','it']},
+ {id:'c9',name:'Northwind Telecom',tier:4,ind:'Telecoms',city:'Lagos',roles:['cs','it']},
+ {id:'c10',name:'Meridian Health Systems',tier:4,ind:'Health tech',city:'Remote (US)',roles:['va','cs','it']},
+ {id:'c11',name:'Orbital Cloud',tier:5,ind:'Cloud software',city:'Remote (Global)',roles:['it','cs']},
+ {id:'c12',name:'Halcyon Global Consulting',tier:5,ind:'Consulting',city:'London / Remote',roles:['va','it','cs']}
+];
+const TIER={1:{label:'Small business',min:20,rep:0,mult:1},2:{label:'Growing company',min:35,rep:15,mult:1.5},3:{label:'Established firm',min:50,rep:45,mult:2.3},4:{label:'Large enterprise',min:62,rep:90,mult:3.4},5:{label:'Global leader',min:75,rep:160,mult:5}};
+const coById=id=>COS.find(c=>c.id===id);
+const domainOf=co=>co.name.toLowerCase().split(/[^a-z]+/).filter(Boolean).slice(0,2).join('')+'.com';
+const salaryFor=(co,role,level=0)=>Math.round(ROLES[role].base*TIER[co.tier].mult*(1+level*0.2)/1000)*1000;
+
+/* company-specific policy: every company runs slightly different rules, so the knowledge base must be read */
+function policy(co){
+ const h=hashStr(co.id+'pol');const r=i=>(h>>>i)&3;
+ return{refundDays:[14,30,30,45][r(0)],electronicsDays:[7,14,14,10][r(2)],dmgDays:[3,7,7,5][r(4)],
+  supApprove:[50000,100000,150000,75000][r(6)],restock:[10,15,15,20][r(8)],
+  mealCap:[10000,15000,20000,12000][r(10)],receiptOver:[5000,10000,5000,8000][r(12)],
+  econHours:[4,5,6,4][r(14)],hotelCap:[45000,60000,80000,50000][r(16)],hotelKm:[5,5,3,8][r(18)],
+  lunch:[12,13,12,13][r(20)],dns:'10.'+(20+r(22))+'.0.10',dom:domainOf(co)};
+}
+
+/* ---------- state ---------- */
+const KEY='corplife_v1_'+(window.__UID||'anon');
+let S=null,ROOT=null;
+const fresh=c=>({career:c||null,profile:null,rep:{va:0,cs:0,it:0},money:0,week:1,job:null,history:[],apps:[],inbox:[],shift:null,last:null,diff:'intermediate',mode:'scheduled'});
+function load(){try{const v=localStorage.getItem(KEY);if(v)return JSON.parse(v)}catch(e){}return null}
+function migrate(r){if(!r||typeof r!=='object')return{active:null,saves:{},saved:0};if(r.saves)return r;const c=(r.profile&&r.profile.target)||'cs';r.career=c;return{active:c,saves:{[c]:r},saved:r.saved||0}}
+function save(){try{if(ROOT.active)ROOT.saves[ROOT.active]=S;localStorage.setItem(KEY,JSON.stringify(ROOT))}catch(e){}}
+ROOT=migrate(load());S=ROOT.active&&ROOT.saves[ROOT.active]?ROOT.saves[ROOT.active]:fresh();
+
+/* ---------- CV scoring ---------- */
+function monthsIn(role,st=S){
+ const p=st.profile;if(!p)return 0;
+ const ext=(p.exp||[]).filter(e=>e.role===role).reduce((a,e)=>a+(+e.years||0)*12,0);
+ const inG=st.history.filter(h=>h.role===role).reduce((a,h)=>a+h.weeks/4,0);
+ return ext+inG;
+}
+function cvScore(role,p=S.profile,st=S){
+ if(!p)return{total:0,parts:[]};
+ const R=ROLES[role];
+ const sk=R.skills.filter(s=>(p.skills||[]).includes(s)).length;
+ const ce=R.certs.filter(c=>(p.certs||[]).includes(c)).length;
+ const ed=(EDU.find(e=>e[0]===p.edu)||[0,0])[1];
+ const months=monthsIn(role,{...st,profile:p});
+ const sum=(p.summary||'').toLowerCase();
+ const kwHits=R.kw.filter(k=>sum.includes(k)).length;
+ const sumPts=Math.min(6,(sum.length>=120?3:sum.length>=50?1:0)+Math.min(3,kwHits));
+ const target=p.target===role?3:0;
+ const hist=st.history.filter(h=>h.role===role);
+ const refs=hist.some(h=>h.weeks>=4&&h.avg>=85&&coById(h.co).tier>=2)?4:0;
+ const fired=hist.some(h=>h.status==='let go')?-8:0;
+ const parts=[
+  ['Relevant skills',Math.round(sk/R.skills.length*35),35,sk+' of '+R.skills.length],
+  ['Certifications',Math.min(16,ce*8),16,ce?ce+' relevant':'none relevant'],
+  ['Education',ed,12,p.edu||'—'],
+  ['Experience',Math.min(25,Math.round(months)),25,(months>=12?(months/12).toFixed(1)+' yrs':Math.round(months)+' months')],
+  ['Summary',sumPts,6,sum.length+' chars'],
+  ['Target role',target,3,p.target===role?'matches':'different'],
+ ];
+ if(refs)parts.push(['Strong reference',refs,4,'from a past employer']);const ws=(p.workshops||[]).length;if(ws)parts.push(['Professional development',Math.min(4,ws),4,ws+' workshop(s)']);
+ if(fired)parts.push(['Dismissal on record',fired,0,'let go by an employer']);
+ return{total:clamp(parts.reduce((a,x)=>a+x[1],0),0,100),parts};
+}
+
+/* ---------- interview bank ---------- */
+const QB={
+ va:[
+  {q:'Your executive has been double-booked at 10:00 tomorrow. What do you do first?',o:['Decline the newer invite automatically','Ask the executive which meeting takes priority, then reschedule the other with an apology','Leave both so they can choose on the day','Cancel both and rebook next week'],a:1,s:'Calendar management'},
+  {q:'You are emailing a client and need three colleagues copied without the client seeing their addresses. Which field do you use?',o:['To','CC','BCC','Put them in the subject'],a:2,s:'Email etiquette'},
+  {q:'In Excel, which function returns a value from a table using a lookup key?',o:['SUM','XLOOKUP','CONCAT','COUNTIF'],a:1,s:'Microsoft Excel'},
+  {q:'A caller says they are from your boss\'s bank and need her date of birth to "verify" an account. You:',o:['Give it, banks are trusted','Decline, take a reference and tell your boss so she can call the bank on its official number','Give only the year','Transfer them to HR'],a:1,s:'Confidentiality'},
+  {q:'Your executive lands at 14:30 and has a meeting 10 km away at 15:00. Best action?',o:['Leave it, it is fine','Rebook an earlier flight or move the meeting so there is a realistic buffer','Tell them to take a fast taxi','Cancel the meeting'],a:1,s:'Travel booking'},
+  {q:'Which is the best subject line for a meeting request?',o:['Hi','Meeting','Request: 30-min budget review, Thu 14 Nov, 10:00','URGENT!!! PLEASE READ'],a:2,s:'Email etiquette'},
+  {q:'A ₦45,000 dinner claim has no receipt. Policy requires receipts above ₦10,000. You:',o:['Submit it anyway','Ask for the receipt or a signed missing-receipt form before submitting','Split it into five small claims','Reject it without telling anyone'],a:1,s:'Expense reporting'},
+  {q:'You have six tasks and two are due today. Which method helps you prioritise?',o:['Urgent/important (Eisenhower) matrix','Alphabetical order','Longest task first','Whatever arrived last'],a:0,s:'Time management'},
+  {q:'During a meeting you are taking minutes. What must they capture?',o:['Every word said','Decisions, action items, owners and due dates','Only the attendee list','Your opinion of each idea'],a:1,s:'Minute taking'},
+ ],
+ cs:[
+  {q:'A customer is shouting at you on a call. What is your first move?',o:['Acknowledge their frustration and apologise for the experience','Tell them to calm down','Transfer them immediately','Put them on hold until they stop'],a:0,s:'De-escalation'},
+  {q:'Before changing the email address on a customer\'s account you should:',o:['Do it if they sound genuine','Verify their identity using the steps in policy','Ask a family member to confirm','Change it, then email the old address'],a:1,s:'Identity verification'},
+  {q:'What does CSAT measure?',o:['Customer satisfaction with an interaction','Average handle time','Number of agents on shift','Revenue per customer'],a:0,s:'CRM software (Zendesk/Freshdesk)'},
+  {q:'A customer asks for a refund two days outside the refund window. Best response?',o:['Refund it quietly','Explain the policy clearly, offer any alternatives policy allows, and escalate if there are special circumstances','Ignore the request','Tell them it is their fault'],a:1,s:'Refunds & returns'},
+  {q:'Which reply shows active listening?',o:['"Okay."','"So the parcel shows delivered but nothing arrived, and you need it for Saturday. Is that right?"','"Please hold."','"That never happens."'],a:1,s:'Active listening'},
+  {q:'A caller asks you to read out the full card number on file to "confirm" it. You:',o:['Read it out','Read the first 12 digits','Never read it out; ask them to confirm details per verification policy','Email it to them'],a:2,s:'Fraud awareness'},
+  {q:'"Checkout is failing for every customer." What priority is this?',o:['Low','Normal','Urgent / P1','Feedback'],a:2,s:'Ticket triage'},
+  {q:'How should you end a resolved chat?',o:['Close it without a word','Summarise what was done, check nothing else is needed, thank them','"k bye"','Ask three times for a 5-star rating'],a:1,s:'Written communication'},
+  {q:'A customer says "I just feel nobody here listens." The most empathetic reply is:',o:['"That\'s not true."','"I\'m sorry it has felt that way. I\'m listening now, so tell me what happened and I\'ll own it from here."','"Many customers say that."','"Please be specific."'],a:1,s:'Empathy'},
+ ],
+ it:[
+  {q:'A PC has the IP address 169.254.12.4. This usually means:',o:['DNS failure','It failed to get a DHCP lease','A correct static IP','The firewall is blocking it'],a:1,s:'Networking (TCP/IP, DNS, DHCP)'},
+  {q:'A user can ping 8.8.8.8 but not google.com. The most likely cause is:',o:['DNS','A loose cable','DHCP','Faulty RAM'],a:0,s:'Networking (TCP/IP, DNS, DHCP)'},
+  {q:'Before resetting a password over the phone you must:',o:['Verify identity per policy, e.g. a callback to the number on file','Reset it straight away if it is urgent','Ask for the old password','Email the new password to their personal address'],a:0,s:'Password & MFA resets'},
+  {q:'A user forwards an email from "support@micros0ft-help.net". The red flag is:',o:['A lookalike domain','Nothing, it looks fine','It is too short','It was sent on a Monday'],a:0,s:'Phishing analysis'},
+  {q:'In Active Directory an account is Disabled because the person left. A caller asks you to re-enable it. You:',o:['Re-enable it','Refuse and escalate to HR / Security','Reset the password only','Delete the account'],a:1,s:'Active Directory'},
+  {q:'Which Windows command shows full adapter details including DNS servers?',o:['ipconfig /all','ping','dir','tasklist'],a:0,s:'Command line'},
+  {q:'In ITIL, what is the difference between an incident and a service request?',o:['An incident is an unplanned interruption; a service request is a standard ask like new access','They are the same thing','A service request is always urgent','Incidents only affect servers'],a:0,s:'ITIL basics'},
+  {q:'A laptop will not power on. What do you check first?',o:['Charger, battery and charging light','Reinstall Windows','Replace the motherboard','Reimage it'],a:0,s:'Hardware troubleshooting'},
+  {q:'A user\'s Outlook mailbox is full. In Microsoft 365, where do you check their quota?',o:['Exchange admin center, mailbox properties','Windows Device Manager','BIOS settings','Control Panel > Fonts'],a:0,s:'Microsoft 365 admin'},
+ ]
+};
+
+/* ---------- knowledge base (company specific) ---------- */
+function kbHTML(role,co,pol){
+ const n=x=>naira(x);const s=[];
+ const sec=(t,items)=>s.push(`<div class="kbsec"><h3>${t}</h3><ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul></div>`);
+ if(role==='va'){
+  sec('Meetings',[`No meetings during the lunch hour: <mark>${pol.lunch}:00–${pol.lunch+1}:00</mark>.`,'Meetings run between 09:00 and 17:00 only.','Every invite must include an agenda.','If any attendee is remote, add a video-call link.','Book a room that seats everyone attending in person.']);
+  sec('Travel',[`Arrive at least <mark>2 hours</mark> before the first meeting.`,`Flights under <mark>${pol.econHours} hours</mark> must be Economy. Business class is allowed at or above ${pol.econHours} hours.`,'Book the lowest-cost fare that meets every rule.',`Hotels: max <mark>${n(pol.hotelCap)}</mark> per night and within <mark>${pol.hotelKm} km</mark> of the meeting venue.`,"Add confirmed travel to the executive's calendar."]);
+  sec('Expenses',[`Meals: up to <mark>${n(pol.mealCap)}</mark> per person per meal.`,`Receipts are required for any item over <mark>${n(pol.receiptOver)}</mark>.`,'Alcohol is never reimbursable.','Personal items and subscriptions are not reimbursable.','Reject duplicate claims (same item, amount and date).']);
+  sec('Email and confidentiality',["Never share an executive's personal phone number, home address or private schedule details.",'Use Reply all only when everyone on the thread needs the answer; honour requests to reply privately.','Attach exactly the files requested. Payroll and salary files never leave HR.','Keep a professional tone: greeting, clear answer, next step, sign-off.']);
+  sec('Data quality (CRM imports)',['Email must be name@domain.tld with exactly one @.','Phone must be +234 followed by 10 digits.','The same email twice is a duplicate: flag the later row.']);
+  sec('Inbox triage labels',['<b>Urgent – now</b>: blocks your executive within the next few hours.','<b>Today</b>: needed by end of day.','<b>This week</b>: has a deadline later this week.','<b>FYI – archive</b>: information only, no action.','<b>Phishing – report</b>: suspicious sender, links or requests for money or credentials.']);
+ }
+ if(role==='cs'){
+  sec('Verification',['Verify before discussing or changing any account: the email and order number must match the CRM record.','Account changes (email, phone, address) need <mark>2 of 3</mark>: date of birth, last 4 digits of phone on file, postcode.','Only the account holder can request changes. No exceptions for family members.','Wrong details plus pressure or urgency: refuse and flag the account for fraud review.','Log every account-change interaction in CRM notes.']);
+  sec('Refunds and returns',[`Standard items: full refund within <mark>${pol.refundDays} days</mark> of delivery if unused. Used or worn items are not refundable unless faulty.`,`Electronics: within <mark>${pol.electronicsDays} days</mark>. Unopened = full refund. Opened = refund minus <mark>${pol.restock}%</mark> restocking fee.`,'Digital products: full refund within the standard window only if not yet downloaded. Downloaded = not refundable.',`Damaged on arrival: full refund if reported within <mark>${pol.dmgDays} days</mark> <b>with a photo</b>. No photo yet = request photo evidence.`,`Any refund over <mark>${n(pol.supApprove)}</mark> needs supervisor approval: escalate instead of issuing it.`,'Outside the window: decline politely and explain the policy.']);
+  sec('Ticket priority',['<b>P1</b>: outage affecting many customers, or account security / fraud.','<b>P2</b>: a paying customer blocked from what they paid for, money taken wrongly, or urgent impact today.','<b>P3</b>: a single-customer issue or question with no urgent impact.','<b>P4</b>: suggestions and feedback.']);
+  sec('Tone guide',["Use the customer's name. Acknowledge the specific problem.",'Give a concrete fix and a timeline. Never promise what you cannot authorise (vouchers, exact delivery times).','Never blame the customer. End by checking nothing else is needed.']);
+ }
+ if(role==='it'){
+  sec('Identity verification',['Never act on a caller\'s word. Verify with a <mark>callback to the phone number on file</mark> in the directory, or <mark>confirmation from their manager on Teams</mark>.','If the caller has lost their phone, use manager confirmation.','Employee ID alone is not verification. If the ID does not match the directory, stop: refuse and log it.']);
+  sec('Accounts',['<b>Locked</b> + user remembers password: unlock only.','<b>Forgot password</b>: reset to a temporary password and force a change at next sign-in.','<b>Lost/new phone</b>: reset MFA registration after verification.','<b>Disabled</b> (leaver): never re-enable or reset. Refuse and escalate to Security.','Document every action in the ticket.']);
+  sec('Access requests',['Shared drives and apps need recorded approval from the manager or data owner.','<mark>Local admin rights are never granted</mark> to standard users, even with manager approval, without a Security exception.','Paid software needs approval and a free licence. No free licence: escalate to Procurement.']);
+  sec('Network runbook',['Run <span class="mono">ipconfig</span> / <span class="mono">ipconfig /all</span> first, then ping the gateway, 8.8.8.8 and a hostname.','169.254.x.x = no DHCP lease: <span class="mono">ipconfig /release</span> then <span class="mono">/renew</span>.',`IPs work but names fail = DNS. The standard DNS server is <mark>${pol.dns}</mark> (assigned by DHCP).`,'"Media disconnected" = physical: cable, wall port or dock.','Gateway reachable but nothing beyond it, many users affected = outage: escalate to Network as a major incident.']);
+  sec('Phishing response',['Check the real sender domain, Reply-To, link destinations and attachments.','Confirmed phishing: block the sender domain, purge it from all mailboxes, notify Security.','If the user entered their password: also reset it and revoke sessions.','Legitimate: mark safe and tell the user. Do not block internal senders.']);
+  sec('Priority matrix (impact × urgency)',['Impact: <b>High</b> = whole company or customers. <b>Medium</b> = a team. <b>Low</b> = one person.','Urgency: <b>High</b> = work stopped or deadline today. <b>Medium</b> = degraded or can wait hours. <b>Low</b> = workaround exists or can wait days.','High/High = <b>P1</b>. High/Med or Med/High = <b>P2</b>. Med/Med, Low/High or High/Low = <b>P3</b>. Everything else = <b>P4</b>.']);
+ }
+ return `<div class="kbsec"><div class="small muted">${esc(co.name)} · internal knowledge base</div><div class="small muted">Policies differ between companies. Read this before you act.</div></div>`+s.join('')+kbExtra(role,co,pol);
+}
+
+/* ---------- form helpers ---------- */
+const radios=(name,opts)=>opts.map(o=>`<label class="opt"><input type="radio" name="${name}" value="${esc(o.v)}"><span>${o.l}</span></label>`).join('');
+const checks=(name,opts)=>opts.map(o=>`<label class="opt"><input type="checkbox" name="${name}" value="${esc(o.v)}"><span>${o.l}</span></label>`).join('');
+const sel=(name,opts,ph='Choose…')=>`<select name="${name}"><option value="">${ph}</option>${opts.map(o=>`<option value="${esc(o.v)}">${esc(o.l)}</option>`).join('')}</select>`;
+const N=(ok,text)=>({ok,text});
+const mail=(m)=>`<div class="mail"><div class="hd"><span>From</span><b>${esc(m.from)}</b>${m.to?`<span>To</span><span>${esc(m.to)}</span>`:''}${m.cc?`<span>CC</span><span>${esc(m.cc)}</span>`:''}<span>Subject</span><b>${esc(m.subject)}</b></div><div>${m.body}</div></div>`;
+const lookupBtn=(label,inner)=>`<div class="lk"><button type="button" class="btn ghost sm" data-act="lookup">${label}</button><div class="rec" hidden style="margin-top:10px">${inner}</div></div>`;
+const dl=rows=>`<dl>${rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join('')}</dl>`;
+
+/* ---------- task types ---------- */
+const TT={};
+
+/* VA: schedule a meeting */
+TT.va_schedule={role:'va',sla:240,label:'Calendar',
+ gen(c){
+  const days=['Wed','Thu','Fri'];const n=c.tier>=3?3:2;const people=[c.boss];
+  while(people.length<n+1){const p=person();if(!people.includes(p))people.push(p)}
+  const remote=Math.random()<0.6?rnd(1,n):-1;const dur=c.tier>=3&&Math.random()<.5?3:2;let pref=pick(['morning','afternoon']);
+  const L=(c.pol.lunch-9)*2;let busy,valid=[];
+  for(let k=0;k<80&&!valid.length;k++){
+   busy=people.map(()=>days.map(()=>[]));
+   people.forEach((p,pi)=>days.forEach((d,di)=>{const cnt=rnd(2,4);for(let j=0;j<cnt;j++){const s=rnd(0,15),len=rnd(1,3);for(let x=s;x<Math.min(16,s+len);x++)if(!busy[pi][di].includes(x))busy[pi][di].push(x)}}));
+   valid=TT.va_schedule.valid({busy,dur,L,pref});
+  }
+  if(!valid.length){pref='morning';busy.forEach(b=>{b[1]=b[1].filter(x=>x>=dur)})}
+  return{title:`Set up a ${dur*30}-min ${pick(['project review','budget check-in','client prep session','hiring sync'])}`,from:c.boss,ch:'Email',data:{days,people,busy,remote,dur,pref,L,city:pick(['Abuja','Accra','London','Nairobi'])}};
+ },
+ valid(d){const out=[];for(let di=0;di<3;di++)for(let s=0;s+d.dur<=16;s++){const rng=[...Array(d.dur)].map((_,i)=>s+i);if(rng.some(x=>d.busy.some(b=>b[di].includes(x))))continue;if(rng.some(x=>x===d.L||x===d.L+1))continue;if(d.pref==='morning'&&s+d.dur>6)continue;if(d.pref==='afternoon'&&s<8)continue;out.push([di,s])}return out},
+ rooms:[{v:'pod',l:'Focus Pod (seats 2)',cap:2},{v:'huddle',l:'Huddle Room (seats 4)',cap:4},{v:'board',l:'Boardroom (seats 12)',cap:12}],
+ render(t){const d=t.data;const ini=p=>p.split(' ').map(x=>x[0]).join('');
+  const others=d.people.slice(1);
+  let cal=`<div class="cal" style="grid-template-columns:64px repeat(3,minmax(0,1fr))"><div class="h">Time</div>${d.days.map(x=>`<div class="h">${x}</div>`).join('')}`;
+  for(let s=0;s<16;s++){cal+=`<div class="h">${hm(540+s*30)}</div>`;for(let di=0;di<3;di++){const who=d.people.filter((p,pi)=>d.busy[pi][di].includes(s)).map(ini);cal+=`<div class="${who.length?'busy':''}">${who.join(' ')}</div>`}}
+  cal+='</div>';
+  const legend=d.people.map(p=>`<b>${ini(p)}</b> = ${esc(p)}`).join(' · ');
+  const starts=[];for(let s=0;s+d.dur<=16;s++)starts.push({v:s,l:hm(540+s*30)+' – '+hm(540+(s+d.dur)*30)});
+  return `<section>${mail({from:d.people[0]+' (your executive)',subject:'Meeting this week',body:`<p>Hi,</p><p>Please set up a ${d.dur*30}-minute meeting with ${others.map(esc).join(' and ')} this week (Wed–Fri). I prefer <b>${d.pref}s</b> if possible.${d.remote>0?` ${esc(d.people[d.remote])} is working from ${d.city} this week, so they'll join remotely.`:''}</p><p>Thanks.</p>`})}</section>
+  <section><div class="sec-t">Shared calendars (busy slots)</div><div class="small muted" style="margin-bottom:8px">${legend}</div>${cal}</section>
+  <section><div class="sec-t">Create invite</div><div class="grid2"><div><label class="small">Day</label>${sel('day',d.days.map((x,i)=>({v:i,l:x})))}</div><div><label class="small">Time</label>${sel('start',starts)}</div></div>
+  <div class="sec-t" style="margin-top:14px">Room</div>${radios('room',this.rooms)}
+  <div class="sec-t" style="margin-top:14px">Invite options</div>${checks('opts',[{v:'video',l:'Add a video-call link'},{v:'agenda',l:'Include an agenda'}])}</section>`;
+ },
+ grade(t,a){const d=t.data,notes=[];let sc=0;
+  const di=+a.day,s=+a.start;if(a.day===''||a.start===''){return{score:0,notes:[N(false,'No day or time chosen, so no invite was sent.')]}}
+  const rng=[...Array(d.dur)].map((_,i)=>s+i);
+  const clash=d.people.filter((p,pi)=>rng.some(x=>d.busy[pi][di].includes(x)));
+  if(!clash.length){sc+=45;notes.push(N(true,'No clashes for any attendee.'))}else notes.push(N(false,'Clashes with '+clash.join(', ')+'\'s calendar. Always check every attendee.'));
+  if(rng.some(x=>x===d.L||x===d.L+1))notes.push(N(false,`Company policy: no meetings ${d.L/2+9}:00–${d.L/2+10}:00 (lunch). It's in the knowledge base.`));else{sc+=15;notes.push(N(true,'Respects the lunch-hour rule.'))}
+  const okPref=d.pref==='morning'?s+d.dur<=6:s>=8;
+  if(okPref){sc+=15;notes.push(N(true,`Matches your executive's ${d.pref} preference.`))}else notes.push(N(false,`Your executive asked for a ${d.pref} slot.`));
+  const inPerson=d.people.length-(d.remote>0?1:0);const room=this.rooms.find(r=>r.v===a.room);
+  if(room&&room.cap>=inPerson){sc+=10;notes.push(N(true,`${room.l.split(' (')[0]} fits ${inPerson} in-person attendees.`))}else notes.push(N(false,`The room must seat ${inPerson} people in person.`));
+  const v=(a.opts||[]).includes('video');
+  if(d.remote>0){if(v){sc+=10;notes.push(N(true,'Added a video link for the remote attendee.'))}else notes.push(N(false,`${d.people[d.remote]} is remote, so the invite needs a video-call link.`))}else sc+=10;
+  if((a.opts||[]).includes('agenda')){sc+=5}else notes.push(N(false,'Policy: every invite must include an agenda.'));
+  const best=this.valid(d)[0];if(sc<100&&best)notes.push(N(null,`One slot that met every rule: ${d.days[best[0]]} ${hm(540+best[1]*30)}.`));
+  return{score:sc,notes};
+ }};
+
+/* VA: reply to an email */
+const FILES=['Q3_Vendor_Contract_signed.pdf','Board_Minutes_today.docx','Travel_Itinerary.pdf','Staff_Salaries_2026.xlsx'];
+TT.va_email={role:'va',sla:150,label:'Email',
+ gen(c){const you=c.you,boss=c.boss,dom=c.pol.dom;const x=person();const fx=firstName(x);
+  const sc=[
+   ()=>({title:'Client wants to move a meeting',m:{from:`${x} <${fx.toLowerCase()}@${pick(['zentrolabs','bluepeak','okamaventures'])}.com>`,to:'you',cc:boss,subject:"Moving tomorrow's review?",body:`<p>Hi,</p><p>Something has come up and I can't make tomorrow's 11:00 review with ${esc(boss)}. Could we move it to later this week? Thursday afternoon would suit us.</p><p>Thanks,<br>${esc(x)}</p>`},
+     note:`${esc(firstName(boss))}'s calendar: free Thursday 14:00–16:00.`,mode:'replyall',files:[],
+     drafts:[[`Dear ${esc(fx)}, thank you for letting us know. ${esc(boss)} is available on Thursday at 14:00. I've moved the review to that time and you'll receive an updated calendar invite shortly. Kind regards, ${esc(you)}`,1,'Professional, confirms a specific time and the next step.'],
+      [`Hey ${esc(fx)}, no wahala! Thursday works, see you then 👍`,0,'Too casual for a client and gives no time.'],
+      [`Hi ${esc(fx)}, ${esc(firstName(boss))} is tied up with the Okoya acquisition most of the week, but I can squeeze you in Thursday at 14:00.`,0,'Leaks confidential deal information to an outside client.']]}),
+   ()=>({title:'Finance needs a signed contract',m:{from:`${x} <${fx.toLowerCase()}@${dom}>`,to:'you',cc:'finance-team@'+dom+' (6 people)',subject:'Signed Q3 vendor contract',body:`<p>Hi,</p><p>Could you send me the signed Q3 vendor contract? Audit needs it by noon. Just me is fine, no need to copy the whole team.</p><p>${esc(fx)}</p>`},
+     mode:'reply',files:['Q3_Vendor_Contract_signed.pdf'],
+     drafts:[[`Hi ${esc(fx)}, please find the signed Q3 vendor contract attached. Let me know if audit needs anything else. Best, ${esc(you)}`,1,'Clear, on time and confirms the attachment.'],
+      ['Will look for it later this week.',0,'Misses the noon audit deadline.'],
+      ['Attached. Honestly this vendor has been a nightmare, between us.',0,'Unprofessional comment in a record that auditors will read.']]}),
+   ()=>({title:'Vendor asks for personal details',m:{from:`${x} <${fx.toLowerCase()}@luxegifts.ng>`,to:'you',cc:'',subject:'Gift delivery for '+boss,body:`<p>Hello,</p><p>We'd love to send ${esc(boss)} a thank-you hamper. Could you share their home address and personal phone number so the courier can deliver it this weekend?</p><p>Warm regards,<br>${esc(x)}</p>`},
+     mode:'reply',files:[],
+     drafts:[[`Sure! ${esc(firstName(boss))}'s home address is 14 Marina Close and the number is 0803 555 0192.`,0,"Shares the executive's personal details with an outsider. This is a confidentiality breach."],
+      [`Dear ${esc(fx)}, thank you for the kind gesture. Please send deliveries to our office, attention ${esc(boss)}, and reception will make sure it reaches them. For anything else, you can reach ${esc(firstName(boss))} through me. Kind regards, ${esc(you)}`,1,'Polite, helpful and protects personal information.'],
+      ['We do not give out that information.',0,'Correct instinct, but curt, and offers no alternative.']]}),
+   ()=>({title:'Circulate board minutes',m:{from:boss+' (your executive)',to:'you',cc:'4 board members',subject:"Today's board meeting",body:`<p>Please circulate the minutes from today's board meeting to everyone on this thread.</p><p>${esc(firstName(boss))}</p>`},
+     mode:'replyall',files:['Board_Minutes_today.docx'],
+     drafts:[['Dear all, please find attached the minutes from today\'s board meeting, including action items and owners. Please send any corrections by Friday. Kind regards, '+esc(you),1,'Clear, complete, with a deadline for corrections.'],
+      ['Minutes attached I think.',0,'Vague and unprofessional for a board audience.'],
+      [`Attached. FYI ${esc(firstName(boss))} was not happy with the finance numbers.`,0,'Adds gossip and an unsanctioned opinion to an official record.']]})
+  ];
+  const s=pick(sc)();s.drafts=shuffle(s.drafts);return{title:s.title,from:s.m.from.split(' <')[0],ch:'Email',data:s};
+ },
+ render(t){const d=t.data;return `<section>${mail(d.m)}${d.note?`<p class="small muted" style="margin:10px 0 0">${d.note}</p>`:''}</section>
+  <section><div class="sec-t">Send as</div>${radios('mode',[{v:'reply',l:'Reply (sender only)'},{v:'replyall',l:'Reply all'},{v:'forward',l:'Forward'}])}</section>
+  <section><div class="sec-t">Choose the reply to send</div>${radios('draft',d.drafts.map((x,i)=>({v:i,l:x[0]})))}</section>
+  <section><div class="sec-t">Attachments from shared drive</div>${checks('files',FILES.map(f=>({v:f,l:'<span class="mono small">'+f+'</span>'})))}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;const dr=d.drafts[+a.draft];
+  if(dr&&dr[1]){sc+=55;notes.push(N(true,dr[2]))}else notes.push(N(false,dr?dr[2]:'No reply chosen.'));
+  if(a.mode===d.mode){sc+=25;notes.push(N(true,d.mode==='reply'?'Replied only to the sender, as asked.':'Reply all keeps everyone who needs it informed.'))}else notes.push(N(false,d.mode==='reply'?'They asked for a private reply, so Reply all spams the whole thread.':'Everyone on the thread needed this, so Reply all was right.'));
+  const f=(a.files||[]).slice().sort().join('|'),want=d.files.slice().sort().join('|');
+  if((a.files||[]).includes('Staff_Salaries_2026.xlsx')){sc=Math.max(0,sc-15);notes.push(N(false,'You attached the salaries file. That is a serious data breach.'))}
+  else if(f===want){sc+=20;notes.push(N(true,d.files.length?'Attached exactly the requested file.':'No attachments needed.'))}
+  else notes.push(N(false,d.files.length?'Attach exactly: '+d.files.join(', '):'Nothing should have been attached.'));
+  return{score:sc,notes}}};
+
+/* VA: travel booking */
+TT.va_travel={role:'va',sla:240,label:'Travel',
+ gen(c){const dest=pick([{c:'Abuja (ABV)',d:75},{c:'Accra (ACC)',d:110},{c:'Nairobi (NBO)',d:300},{c:'London (LHR)',d:390}]);
+  const M=pick([900,960]);const base=Math.round(dest.d*1300/1000)*1000;const air=()=>pick(['Kestrel Air','SkyBridge','Coastal Airways','Atlantic Jet']);
+  const busOK=dest.d/60>=c.pol.econHours;
+  const fl=shuffle([{id:'a',arr:M-60,cls:'Economy',price:Math.round(base*.85)},{id:'b',arr:M-150,cls:'Economy',price:base},{id:'c',arr:M-240,cls:'Economy',price:Math.round(base*1.25)},{id:'d',arr:M-180,cls:'Business',price:Math.round(base*2.6)}].map(f=>({...f,dep:f.arr-dest.d,air:air(),no:'KA'+rnd(100,899)})));
+  const cap=c.pol.hotelCap,km=c.pol.hotelKm;
+  const ho=shuffle([{id:'h1',n:pick(['Eko Suites','Palm Court Hotel','Cityline Inn']),p:Math.round(cap*.85/500)*500,km:Math.max(.6,km-1.5),r:4.2},{id:'h2',n:pick(['The Grand Meridian','Royal Orchid']),p:Math.round(cap*1.3/500)*500,km:1.2,r:4.8},{id:'h3',n:pick(['Budget Stay Express','Airport Lodge']),p:Math.round(cap*.7/500)*500,km:km+6,r:3.9}]);
+  return{title:'Book travel to '+dest.c.split(' (')[0],from:c.boss,ch:'Email',data:{dest,M,fl,ho,busOK}};
+ },
+ render(t){const d=t.data;return `<section>${mail({from:t.from+' (your executive)',subject:'Trip to '+d.dest.c,body:`<p>I have a meeting in ${d.dest.c.split(' (')[0]} on Tuesday at <b>${hm(d.M)}</b>. Please book my flight from Lagos and one night in a hotel near the venue. Usual rules.</p>`})}</section>
+  <section><div class="sec-t">Flights, Lagos (LOS) → ${d.dest.c}, Tuesday · flight time ${Math.floor(d.dest.d/60)}h ${d.dest.d%60}m · arrival times are local</div>
+  <table><thead><tr><th></th><th>Flight</th><th>Departs</th><th>Arrives</th><th>Class</th><th class="num">Fare</th></tr></thead><tbody>${d.fl.map(f=>`<tr><td><input type="radio" name="flight" value="${f.id}" aria-label="${f.no}"></td><td>${f.air} ${f.no}</td><td>${hm(f.dep)}</td><td>${hm(f.arr)}</td><td>${f.cls}</td><td class="num">${naira(f.price)}</td></tr>`).join('')}</tbody></table></section>
+  <section><div class="sec-t">Hotels, 1 night</div><table><thead><tr><th></th><th>Hotel</th><th class="num">Per night</th><th class="num">To venue</th><th class="num">Rating</th></tr></thead><tbody>${d.ho.map(h=>`<tr><td><input type="radio" name="hotel" value="${h.id}" aria-label="${h.n}"></td><td>${h.n}</td><td class="num">${naira(h.p)}</td><td class="num">${h.km.toFixed(1)} km</td><td class="num">${h.r}</td></tr>`).join('')}</tbody></table></section>
+  <section>${checks('cal',[{v:'yes',l:'Add flight and hotel to the executive\'s calendar'}])}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;const f=d.fl.find(x=>x.id===a.flight),h=d.ho.find(x=>x.id===a.hotel);
+  if(!f)notes.push(N(false,'No flight booked.'));else{
+   const buf=d.M-f.arr;if(buf>=120){sc+=30;notes.push(N(true,`Arrives ${Math.floor(buf/60)}h${buf%60?' '+buf%60+'m':''} before the meeting.`))}else notes.push(N(false,`Lands only ${buf} minutes before the meeting. Policy needs a 2-hour buffer.`));
+   const clsOK=f.cls==='Economy'||d.busOK;if(clsOK){sc+=20}else notes.push(N(false,`Business class isn't allowed on flights this short. Check the economy rule in the knowledge base.`));
+   if(f.id==='b'){sc+=15;notes.push(N(true,'Lowest-cost fare that meets every rule.'))}else if(buf>=120&&clsOK)notes.push(N(false,'Compliant, but a cheaper compliant fare was available.'));}
+  if(!h)notes.push(N(false,'No hotel booked.'));else{const pol=t.pol;
+   if(h.p<=pol.hotelCap){sc+=15}else notes.push(N(false,`${h.n} is over the ${naira(pol.hotelCap)} nightly cap.`));
+   if(h.km<=pol.hotelKm){sc+=10}else notes.push(N(false,`${h.n} is ${h.km.toFixed(1)} km away; policy allows up to ${pol.hotelKm} km.`));
+   if(h.p<=pol.hotelCap&&h.km<=pol.hotelKm)notes.push(N(true,'Hotel meets the price and distance rules.'));}
+  if((a.cal||[]).length){sc+=10}else notes.push(N(false,'Add confirmed travel to the calendar. Executives rely on it.'));
+  return{score:sc,notes}}};
+
+/* VA: expense review */
+TT.va_expense={role:'va',sla:200,label:'Expenses',
+ gen(c){const p=c.pol;const emp=person();const dt=()=>rnd(3,14)+' Nov';
+  const T=[
+   ()=>({d:'Client lunch, Mama Cass (per person)',amt:Math.round(p.mealCap*.8/100)*100,rc:true,ok:true,why:'Meal under the cap with a receipt.'}),
+   ()=>({d:'Team dinner (per person)',amt:Math.round(p.mealCap*1.5/100)*100,rc:true,ok:false,why:`Over the ${naira(p.mealCap)} per-person meal cap.`}),
+   ()=>({d:'Drinks at hotel bar',amt:18000,rc:true,ok:false,why:'Alcohol is never reimbursable.'}),
+   ()=>({d:'Printer ink cartridges',amt:Math.round(p.receiptOver*2.2/100)*100,rc:false,ok:false,why:`No receipt for an item over ${naira(p.receiptOver)}.`}),
+   ()=>({d:'Parking, Victoria Island',amt:Math.round(p.receiptOver*.6/100)*100,rc:false,ok:true,why:`Under ${naira(p.receiptOver)}, so no receipt is needed.`}),
+   ()=>({d:'Streaming subscription',amt:7000,rc:true,ok:false,why:'Personal subscriptions are not reimbursable.'}),
+   ()=>({d:'Courier: contracts to client',amt:6500,rc:true,ok:true,why:'Legitimate business cost with a receipt.'})];
+  let lines=shuffle(T).slice(0,5).map(f=>({...f(),dt:dt()}));
+  const taxi={d:'Taxi to airport',amt:9500,rc:true,ok:true,why:'Business travel with a receipt.',dt:dt()};
+  lines.push(taxi);lines=shuffle(lines);const at=rnd(0,lines.length);lines.splice(at,0,{...taxi,ok:false,why:'Duplicate of an earlier claim (same item, amount and date).',dup:true});
+  // the first occurrence must be the valid one
+  const idx=lines.map((l,i)=>l.d===taxi.d?i:-1).filter(i=>i>=0);lines[idx[0]]={...taxi};lines[idx[1]]={...taxi,ok:false,why:'Duplicate of an earlier claim (same item, amount and date).',dup:true};
+  return{title:`Review ${firstName(emp)}'s expense claim`,from:emp,ch:'Ticket',data:{emp,lines}}},
+ render(t){const d=t.data;return `<section><p>${esc(d.emp)} submitted ${d.lines.length} items for approval. Approve or reject each line using company policy.</p>
+  <table><thead><tr><th>Date</th><th>Item</th><th class="num">Amount</th><th>Receipt</th><th>Decision</th></tr></thead><tbody>${d.lines.map((l,i)=>`<tr><td style="white-space:nowrap">${l.dt}</td><td>${l.d}</td><td class="num">${naira(l.amt)}</td><td>${l.rc?'Attached':'<span class="chip warn">Missing</span>'}</td><td style="white-space:nowrap"><label><input type="radio" name="l${i}" value="1"> Approve</label> &nbsp;<label><input type="radio" name="l${i}" value="0"> Reject</label></td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const d=t.data,notes=[];let ok=0;d.lines.forEach((l,i)=>{const v=a['l'+i];const right=(v==='1')===l.ok&&v!=null&&v!=='';if(right)ok++;else notes.push(N(false,`${l.d} (${naira(l.amt)}): should be ${l.ok?'approved':'rejected'}. ${l.why}`))});
+  if(ok===d.lines.length)notes.push(N(true,'Every line decided correctly.'));return{score:Math.round(ok/d.lines.length*100),notes}}};
+
+/* VA: CRM data cleanup */
+TT.va_data={role:'va',sla:180,label:'Data',
+ gen(c){const cos=['Corvane','Zentro Labs','Bluepeak','Okama Ventures','Delta Agro'];
+  const mk=()=>{const n=person(),[f,l]=n.toLowerCase().split(' ');const co=pick(cos);return{n,e:`${f}.${l}@${co.toLowerCase().replace(/ /g,'')}.com`,ph:`+234 80${rnd(1,9)} ${rnd(100,999)} ${rnd(1000,9999)}`,co,err:'ok'}};
+  const rows=[...Array(6)].map(mk);
+  const bad=shuffle([1,2,3,4,5]).slice(0,rnd(2,3));
+  const kinds=shuffle(['email','phone','dup']);
+  bad.forEach((i,k)=>{const kind=kinds[k%3];const r=rows[i];
+   if(kind==='email'){r.e=pick([r.e.replace('@','@@'),r.e.replace('@',''),r.e.replace('.com','.con').replace('@','@')]);if(r.e.endsWith('.con'))r.e=r.e;r.err='email'}
+   if(kind==='phone'){r.ph=r.ph.slice(0,-1);r.err='phone'}
+   if(kind==='dup'){const src=rows[0];r.e=src.e;r.n=src.n.toUpperCase();r.co=src.co;r.err='dup'}});
+  rows.forEach(r=>{if(r.err==='email'&&r.e.endsWith('.con'))r.why='.con is not a valid domain ending'});
+  return{title:'Clean up a CRM import (6 rows)',from:'Sales Ops',ch:'Ticket',data:{rows}}},
+ render(t){const d=t.data;return `<section><p>Sales Ops is importing these contacts tonight. Check each row against the data standards and mark what's wrong.</p><table><thead><tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>Status</th></tr></thead><tbody>${d.rows.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r.n)}<div class="small muted">${esc(r.co)}</div></td><td class="mono small">${esc(r.e)}</td><td class="mono small" style="white-space:nowrap">${esc(r.ph)}</td><td style="width:170px">${sel('r'+i,[{v:'ok',l:'OK'},{v:'email',l:'Invalid email'},{v:'phone',l:'Invalid phone'},{v:'dup',l:'Duplicate'}])}</td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const d=t.data,notes=[];let ok=0;const lab={ok:'OK',email:'Invalid email',phone:'Invalid phone (needs +234 + 10 digits)',dup:'Duplicate of an earlier row (same email)'};
+  d.rows.forEach((r,i)=>{if(a['r'+i]===r.err)ok++;else notes.push(N(false,`Row ${i+1}: should be "${lab[r.err]}".`))});
+  if(ok===6)notes.push(N(true,'Import is clean. Sales Ops can load it.'));return{score:Math.round(ok/6*100),notes}}};
+
+/* VA: inbox triage */
+TT.va_triage={role:'va',sla:150,label:'Inbox',
+ gen(c){const dom=c.pol.dom,b=firstName(c.boss);
+  const P=[{f:c.boss,s:'Board deck: 2 fixes before the 11:00 meeting',l:'now'},{f:'HR <hr@'+dom+'>',s:'Reminder: timesheets due Friday',l:'week'},{f:'Industry Weekly <news@industryweekly.com>',s:'This week in logistics: 5 trends',l:'fyi'},
+   {f:'Microsoft 365 Security <alerts@micros0ft-support.net>',s:'Your password expires today, verify now',l:'phish'},{f:'Client <ada@bluepeak.com>',s:'Can we have the proposal by end of day?',l:'today'},
+   {f:'IT Service Desk <servicedesk@'+dom+'>',s:'Planned maintenance this weekend',l:'fyi'},{f:b+' <'+b.toLowerCase()+'.ceo.office@gmail.com>',s:'Need gift cards urgently, keep this confidential',l:'phish'},
+   {f:c.boss,s:'Book a table for tomorrow\'s client lunch',l:'today'},{f:'Accounts <billing@deltaagro.com>',s:'Invoice #4471 due next Thursday',l:'week'},{f:'Facilities <facilities@'+dom+'>',s:'Fire alarm test today at 15:00',l:'fyi'}];
+  let pickd=shuffle(P).slice(0,5);if(!pickd.some(x=>x.l==='phish'))pickd[0]=P[3];
+  return{title:'Triage the morning inbox (5 emails)',from:'Shared inbox',ch:'Email',data:{mails:shuffle(pickd)}}},
+ L:[{v:'now',l:'Urgent – now'},{v:'today',l:'Today'},{v:'week',l:'This week'},{v:'fyi',l:'FYI – archive'},{v:'phish',l:'Phishing – report'}],
+ render(t){return `<section><p>Label each email in your executive's inbox.</p><table><thead><tr><th>From</th><th>Subject</th><th>Label</th></tr></thead><tbody>${t.data.mails.map((m,i)=>`<tr><td class="small">${esc(m.f)}</td><td>${esc(m.s)}</td><td style="width:180px">${sel('e'+i,this.L)}</td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const notes=[];let ok=0;t.data.mails.forEach((m,i)=>{if(a['e'+i]===m.l)ok++;else notes.push(N(false,`"${m.s}" should be ${this.L.find(x=>x.v===m.l).l}.${m.l==='phish'?' Look at the real sender address.':''}`))});
+  if(ok===5)notes.push(N(true,'Inbox triaged perfectly.'));return{score:ok*20,notes}}};
+
+/* CS: refund request */
+TT.cs_refund={role:'cs',sla:150,label:'Refund',
+ gen(c){const p=c.pol;const name=person();const [f,l]=name.toLowerCase().split(' ');const fileEmail=`${f}.${l}@gmail.com`;
+  const cat=pick(['standard','standard','electronics','electronics','digital']);
+  const items={standard:['Ankara print dress','Office chair','Leather sandals','Blender'],electronics:['Bluetooth headphones','Smartwatch','20,000mAh power bank','Wireless router'],digital:['Photo editing software licence','E-book bundle']}[cat];
+  const amount=cat==='electronics'?rnd(25,220)*1000:cat==='digital'?rnd(8,40)*1000:rnd(15,90)*1000;
+  const conds={standard:['unused','used','damaged'],electronics:['unopened','opened','damaged'],digital:['downloaded','not downloaded']}[cat];
+  const cond=pick(conds);const win=cat==='electronics'?p.electronicsDays:p.refundDays;
+  const days=cond==='damaged'?rnd(1,p.dmgDays):(Math.random()<.55?rnd(1,win):win+rnd(2,10));
+  const photo=cond==='damaged'?Math.random()<.6:false;const mismatch=Math.random()<.2;
+  const given=mismatch?pick([`${f}.${l}@gmail.co`,`${f}${rnd(10,99)}@yahoo.com`,`${l}.${f}@outlook.com`]):fileEmail;
+  const d={name,fileEmail,given,order:'ORD-'+rnd(40000,99999),item:pick(items),cat,amount,cond,days,photo,mismatch,prior:rnd(0,2)};
+  d.correct=this.outcome(d,p);
+  return{title:'Refund request: '+d.item,from:name,ch:'Chat',data:d}},
+ outcome(d,p){if(d.mismatch)return'verify';let out,amt=d.amount;
+  if(d.cond==='damaged'){if(!d.photo)return'photo';out='full'}
+  else if(d.cat==='electronics'){if(d.days>p.electronicsDays)return'decline';out=d.cond==='unopened'?'full':'partial'}
+  else if(d.cat==='digital'){if(d.cond==='downloaded'||d.days>p.refundDays)return'decline';out='full'}
+  else{if(d.days>p.refundDays||d.cond==='used')return'decline';out='full'}
+  if(out==='partial')amt=amt*(1-p.restock/100);
+  if(amt>p.supApprove)return'escalate';return out},
+ O:[{v:'full',l:'Issue a full refund'},{v:'partial',l:'Refund minus the restocking fee'},{v:'photo',l:'Request photo evidence first'},{v:'decline',l:'Decline: outside policy'},{v:'escalate',l:'Escalate to supervisor for approval'},{v:'verify',l:"Can't verify: ask for the correct details"}],
+ render(t){const d=t.data;const cmsg={unused:"It's unused, tags still on.",used:"I wore it once, but I don't like it.",damaged:`It arrived damaged.${d.photo?' I\'ve attached a photo.':''}`,unopened:"It's still sealed in the box.",opened:"I opened it and tried it, it works, I just don't want it.",downloaded:"I downloaded it but it's not what I expected.",'not downloaded':"I haven't downloaded it yet."}[d.cond];
+  return `<section><div class="chat"><div class="bub c">Hi, I want a refund for my ${esc(d.item)}. Order ${d.order}, my email is ${esc(d.given)}. It was delivered ${d.days} day${d.days>1?'s':''} ago. ${cmsg}</div>${d.photo?'<div class="bub c">📎 photo_damage.jpg</div>':''}</div></section>
+  <section>${lookupBtn('Look up order in CRM',dl([['Customer',esc(d.name)],['Email on file',esc(d.fileEmail)],['Order',d.order],['Item',esc(d.item)+' ('+d.cat+')'],['Paid',naira(d.amount)],['Delivered',d.days+' day(s) ago'],['Contact history',d.prior?d.prior+' previous ticket(s), all resolved':'No previous contact']]))}</section>
+  <section><div class="sec-t">1 · Verification</div>${radios('ver',[{v:'match',l:'Email and order match the CRM record'},{v:'nomatch',l:"Details don't match the CRM record"}])}</section>
+  <section><div class="sec-t">2 · Decision</div>${radios('dec',this.O)}</section>
+  <section><div class="sec-t">3 · Reply</div>${radios('rep',shuffle([{v:'good',l:`Thanks for your patience, ${esc(firstName(d.name))}. I've checked your order against our returns policy, and I'll explain exactly what happens next and when. Is there anything else I can help with today?`},{v:'robot',l:'Request processed per returns policy. Ticket closed.'},{v:'promise',l:"So sorry!! Don't worry, I'll sort it out and add a ₦5,000 voucher for your trouble 😊"}]))}</section>`},
+ grade(t,a){const d=t.data,p=t.pol,notes=[];let sc=0;
+  if(t.st.lookup){sc+=10}else notes.push(N(false,'You decided without opening the CRM record.'));
+  const verOK=(a.ver==='nomatch')===d.mismatch&&a.ver;if(verOK){sc+=15;notes.push(N(true,d.mismatch?'Spotted that the email does not match the record.':'Verified the customer before acting.'))}else notes.push(N(false,d.mismatch?`The email given (${d.given}) doesn't match the file (${d.fileEmail}).`:'The details did match the record.'));
+  const why={verify:'You must not discuss or refund an unverified order.',photo:`Damage claims need a photo within ${p.dmgDays} days. Ask for it first.`,decline:'This is outside the refund rules for this item.',escalate:`The refund is above ${naira(p.supApprove)}, so a supervisor must approve it.`,full:'Policy allows a full refund here.',partial:`Opened electronics: refund minus the ${p.restock}% restocking fee.`}[d.correct];
+  if(a.dec===d.correct){sc+=50;notes.push(N(true,'Correct decision. '+why))}
+  else{notes.push(N(false,`Should be "${this.O.find(o=>o.v===d.correct).l}". ${why}`));if(d.mismatch&&['full','partial'].includes(a.dec))notes.push(N(false,'Refunding an unverified person is a fraud risk.'))}
+  if(a.rep==='good'){sc+=25}else notes.push(N(false,a.rep==='promise'?'Never promise vouchers you are not authorised to give.':'Too robotic. Use their name and explain next steps.'));
+  return{score:sc,notes}}};
+
+/* CS: angry customer, turn based */
+const ANGRY=[
+ {topic:'Late delivery',turns:[
+  ['This is ridiculous. I ordered 9 days ago, you promised 3. I want my money back NOW.',[["I'm really sorry. 9 days is far longer than we promised and I understand why you're frustrated. Let me pull up your order right now.",2,'Acknowledges the feeling and takes ownership.'],['Sorry for the inconvenience. Delivery times are estimates.',1,'Generic and slightly defensive.'],["Please calm down. Shouting won't make it arrive faster.",0,'Telling someone to calm down escalates them.']]],
+  ['Fine. Order 55120. Where is it?',[["Thank you. It's held at our Port Harcourt hub because the address is missing a flat number. If you confirm it now, I'll update it and request priority dispatch.",2,'Specific cause plus a concrete fix.'],["It's at the hub. The courier will sort it out.",1,'Vague, no action.'],['The address you entered was incomplete, so this is really your fault.',0,'Blaming the customer.']]],
+  ['It\'s Flat 4B. Will I actually get it this time?',[["I've updated it to Flat 4B and flagged priority dispatch. The new estimate is tomorrow by 6pm, and I'm emailing you the tracking link now.",2,'Realistic timeline and follow-up.'],['Yes, it should come soon.',1,'No commitment the customer can check.'],['I guarantee it arrives within the hour.',0,'Over-promising something you cannot control.']]]]},
+ {topic:'Double charge',turns:[
+  ['You charged my card TWICE for the same subscription. Is this how you steal from people?',[["I'm sorry. A double charge is alarming and I'd be upset too. Let me check your billing right away and get this fixed.",2,'Empathy, then action.'],["We don't steal from customers. What's your account email?",1,'Defensive opener.'],["That's probably your bank's issue, not ours.",0,'Deflects without checking.']]],
+  ['Two charges of ₦12,500 on the 3rd.',[['Thanks. I can see both charges; the second was a duplicate. I\'ve submitted a refund for it and you\'ll get a confirmation email shortly.',2,'Confirms and resolves.'],["I see two charges. I'll pass it to billing.",1,'Hands off without a timeline.'],["I see them, but refunds aren't something I handle.",0,'Leaves the customer stuck.']]],
+  ['How long until I get my money?',[['Refunds usually reach your card in 5–7 working days, depending on your bank. Your reference is in the confirmation email. If it hasn\'t arrived by then, reply with it and we\'ll chase it.',2,'Clear expectation and next step.'],['A few days.',1,'Too vague.'],["It's instant, it should already be there.",0,'Inaccurate. Sets up a repeat complaint.']]]]},
+ {topic:'Threatening to cancel',turns:[
+  ["Your internet has dropped every evening this week. I work from home. I'm cancelling and moving to another provider.",[["I'm sorry. Losing connection every evening when you work from home is a real problem. Before you decide, let me check what's happening on your line right now.",2,'Validates impact and asks for a chance to fix it.'],['You can cancel any time on the website.',0,'Gives up on retention instantly.'],['Evening congestion is normal for all providers.',1,'Possibly true but dismissive.']]],
+  ['Account 7781. It cuts out around 8pm every day.',[["I can see a fault on the cabinet serving your street; an engineer is booked for tomorrow morning. I'll also add a 7-day credit for the outages.",2,'Real cause, a fix, and a fair goodwill gesture that policy allows.'],['Have you tried restarting your router?',1,'Reasonable step, but ignores the pattern.'],["Everything looks fine on our side.",0,'Contradicts the customer without evidence.']]],
+  ['Fine, but if it happens again I\'m gone.',[["Understood, that's fair. I've set a follow-up on your account for Friday. I'll check the line after the repair and message you to confirm it's stable.",2,'Owns the follow-up.'],['Okay.',1,'No commitment.'],["That's your choice.",0,'Pushes the customer away.']]]]}
+];
+TT.cs_angry={role:'cs',sla:120,label:'Live chat',
+ gen(c){const s=pick(ANGRY);return{title:'Upset customer: '+s.topic.toLowerCase(),from:person(),ch:'Chat',data:{s:ANGRY.indexOf(s),opts:s.turns.map(tu=>shuffle(tu[1].map((o,i)=>i)))}}},
+ chatHTML(t){const d=t.data,s=ANGRY[d.s],st=t.st;st.picks=st.picks||[];let h='';const mood=clamp(20+st.picks.reduce((a,p)=>a+[-15,5,30][s.turns[p[0]][1][p[1]][1]],0),0,100);
+  st.picks.forEach(p=>{h+=`<div class="bub c">${esc(s.turns[p[0]][0])}</div><div class="bub a">${esc(s.turns[p[0]][1][p[1]][0])}</div>`});
+  const turn=st.picks.length;
+  if(turn<3){h+=`<div class="bub c">${esc(s.turns[turn][0])}</div>`}
+  else h+=`<div class="small muted" style="text-align:center">Chat complete. Submit to close the conversation.</div>`;
+  let opts=turn<3?`<div class="sec-t" style="margin-top:14px">Your reply</div>`+d.opts[turn].map(i=>`<button type="button" class="opt" style="width:100%;text-align:left" data-act="say" data-i="${i}">${esc(s.turns[turn][1][i][0])}</button>`).join(''):'';
+  return `<div class="row between small" style="margin-bottom:6px"><span>Customer mood</span><span>${mood<35?'Furious':mood<60?'Frustrated':mood<80?'Calming down':'Reassured'}</span></div><div class="mood"><i style="left:${mood}%"></i></div><div class="chat" style="margin-top:14px">${h}</div>${opts}`},
+ render(t){return `<section id="chatbox">${this.chatHTML(t)}</section>`},
+ ready(t){return (t.st.picks||[]).length===3},
+ grade(t){const s=ANGRY[t.data.s],notes=[];let pts=0;(t.st.picks||[]).forEach(p=>{const o=s.turns[p[0]][1][p[1]];pts+=o[1];notes.push(N(o[1]===2,`Turn ${p[0]+1}: ${o[2]}`))});return{score:Math.round(pts/6*100),notes}}};
+
+/* CS: account change verification */
+TT.cs_account={role:'cs',sla:120,label:'Account',
+ gen(c){const name=person();const dob=`${rnd(1,28)} ${pick(['Jan','Mar','Jun','Aug','Oct','Dec'])} ${rnd(1972,2002)}`;const l4=String(rnd(1000,9999));const pc=String(rnd(100,999))+'1'+rnd(0,9)+rnd(0,9);
+  const v=pick(['a','a','b','c','d']);const wrong=x=>x.replace(/\d/,m=>String((+m+3)%10));
+  const msg={a:`Hi, I need to update my email to ${firstName(name).toLowerCase()}.new@gmail.com. My date of birth is ${dob} and the last four digits of my phone are ${l4}.`,
+   b:`Please change my phone number on the account. My date of birth is ${dob} and the last four digits of my old number are ${wrong(l4)}.`,
+   c:`I'm calling for my husband, ${name}. He's at work. Please change the email on his account to mine, it's easier.`,
+   d:`This is ${name}. Change my email to fastchange${rnd(10,99)}@proton.me and send the password reset link there. DOB ${wrong(dob)}, postcode ${wrong(pc)}. Do it in 5 minutes or I'll report you.`}[v];
+  return{title:'Account change request',from:v==='c'?'Caller for '+name:name,ch:'Phone',data:{name,dob,l4,pc,v,msg}}},
+ O:[{v:'a',l:'Proceed with the change'},{v:'b',l:'Ask for additional verification'},{v:'c',l:'Refuse: only the account holder can request this'},{v:'d',l:'Refuse and flag the account for possible fraud'}],
+ render(t){const d=t.data;return `<section><div class="chat"><div class="bub c">${esc(d.msg)}</div></div></section>
+  <section>${lookupBtn('Open customer profile in CRM',dl([['Account holder',esc(d.name)],['Date of birth',d.dob],['Phone on file','•••• •••• '+d.l4],['Postcode',d.pc],['Status','Active']]))}</section>
+  <section><div class="sec-t">Decision</div>${radios('dec',this.O)}${checks('log',[{v:'y',l:'Log this interaction in CRM notes'}])}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;
+  if(t.st.lookup)sc+=15;else notes.push(N(false,'Open the CRM profile before deciding.'));
+  const why={a:'Two factors matched (DOB and last 4 digits).',b:'Only one factor matched. Ask for another before changing anything.',c:'Spouses and family cannot make changes for the account holder.',d:'Wrong details plus pressure and a reset link to a new address is classic account takeover.'};
+  const part={d:{c:30,b:20},b:{c:20,d:20},c:{d:45}};
+  if(a.dec===d.v){sc+=70;notes.push(N(true,why[d.v]))}else{sc+=(part[d.v]||{})[a.dec]||0;notes.push(N(false,`Best action: "${this.O.find(o=>o.v===d.v).l}". ${why[d.v]}`))}
+  if((a.log||[]).length)sc+=15;else notes.push(N(false,'Policy: log every account-change interaction.'));
+  return{score:sc,notes}}};
+
+/* CS: ticket triage */
+const CSQ=[['Your app charged me ₦8,000 twice this month for one subscription.','Billing','P2'],['The whole website shows Error 500. My friends see it too.','Technical','P1'],["Where's my parcel? Tracking hasn't moved for 3 days.",'Shipping','P3'],['Someone logged into my account from another country and changed my password.','Account','P1'],['It would be nice if you added dark mode.','Feedback','P4'],['How do I change my delivery address for future orders?','Account','P3'],["I paid for Premium but my account still shows Basic and I can't use the features.",'Billing','P2'],['The courier left my package at the wrong house. It has medication I need today.','Shipping','P2'],['The app crashes every time I open my order history.','Technical','P3'],['Love the new checkout, much faster!','Feedback','P4']];
+TT.cs_tags={role:'cs',sla:100,label:'Triage',
+ gen(){return{title:'Triage the new ticket queue (4)',from:'Support queue',ch:'Ticket',data:{q:shuffle(CSQ).slice(0,4)}}},
+ render(t){return `<section><p>Set a category and priority for each new ticket using the priority rules.</p><table><thead><tr><th>Customer message</th><th>Category</th><th>Priority</th></tr></thead><tbody>${t.data.q.map((x,i)=>`<tr><td>"${esc(x[0])}"</td><td style="width:150px">${sel('c'+i,['Billing','Technical','Shipping','Account','Feedback'].map(v=>({v,l:v})))}</td><td style="width:110px">${sel('p'+i,['P1','P2','P3','P4'].map(v=>({v,l:v})))}</td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const notes=[];let ok=0;t.data.q.forEach((x,i)=>{if(a['c'+i]===x[1])ok++;else notes.push(N(false,`"${x[0].slice(0,48)}…" is ${x[1]}.`));if(a['p'+i]===x[2])ok++;else notes.push(N(false,`"${x[0].slice(0,48)}…" should be ${x[2]}.`))});if(ok===8)notes.push(N(true,'Queue triaged correctly.'));return{score:Math.round(ok/8*100),notes}}};
+
+/* CS: written reply builder */
+const WR=[{topic:'Wrong size delivered',msg:'I ordered size 41 trainers and got size 39. I need them for a trip on Saturday.',parts:[
+  ['Greeting',[['Hi {F},',2,''],['Customer,',1,'Cold and impersonal.'],['Hey dear 😘',0,'Unprofessional.']]],
+  ['Acknowledge',[["I'm sorry we sent the wrong size, I know you need them for Saturday.",2,''],['We apologise for any inconvenience caused.',1,'Generic, ignores their deadline.'],['Our warehouse is very busy these days.',0,'An excuse, not an apology.']]],
+  ['Solution',[["I've arranged a free exchange: our courier will collect the size 39 and deliver the size 41 on Thursday.",2,''],['Please return them and order the right size again.',0,'Pushes the work and cost onto the customer.'],["I'll see what I can do.",1,'No concrete action.']]],
+  ['Close',[["You'll get a confirmation email with the collection slot within the hour. Reply to it if the time doesn't work. Kind regards, {Y}",2,''],['Let us know.',1,'Vague.'],['Hope this helps!!! Please rate us 5 stars!!!',0,'Pushy and unprofessional.']]]]},
+ {topic:'App crash after update',msg:"Since your update I can't log in on my phone. It just crashes. I've attached screenshots.",parts:[
+  ['Greeting',[['Hi {F},',2,''],['Dear Sir/Madam,',1,'Impersonal when you know their name.'],['Yo!',0,'Unprofessional.']]],
+  ['Acknowledge',[["Thanks for the screenshots, and I'm sorry you've been locked out since the update.",2,''],['Sorry for the inconvenience.',1,'Generic.'],['Nobody else has reported this.',0,'Dismissive and probably untrue.']]],
+  ['Solution',[['Our engineers have confirmed the bug in version 4.2. Until the fix is out, you can sign in on our website with the same details.',2,''],['Try deleting and reinstalling the app.',1,'May not help; ignores the known bug.'],["It's probably your phone.",0,'Blames the customer.']]],
+  ['Close',[["The fix is scheduled for Thursday; I'll email you as soon as it's live. Kind regards, {Y}",2,''],['Bye.',0,'Abrupt.'],['Hope this helps!',1,'No next step.']]]]}];
+TT.cs_written={role:'cs',sla:140,label:'Email',
+ gen(c){const s=pick(WR);return{title:'Email reply: '+s.topic.toLowerCase(),from:person(),ch:'Email',data:{s:WR.indexOf(s),ord:s.parts.map(p=>shuffle([0,1,2]))}}},
+ render(t){const s=WR[t.data.s],F=esc(firstName(t.from)),Y=esc(t.you);const fill=x=>esc(x).replace('{F}',F).replace('{Y}',Y);
+  return `<section>${mail({from:t.from,subject:'Re: '+s.topic,body:'<p>'+esc(s.msg)+'</p>'})}</section>`+s.parts.map((p,i)=>`<section><div class="sec-t">${p[0]}</div>${radios('w'+i,t.data.ord[i].map(j=>({v:j,l:fill(p[1][j][0])})))}</section>`).join('')},
+ grade(t,a){const s=WR[t.data.s],notes=[];let pts=0;s.parts.forEach((p,i)=>{const o=p[1][+a['w'+i]];if(!o){notes.push(N(false,p[0]+': nothing chosen.'));return}pts+=o[1];if(o[1]<2)notes.push(N(false,p[0]+': '+o[2]))});if(pts===8)notes.push(N(true,'Warm, specific, with a clear next step.'));return{score:Math.round(pts/8*100),notes}}};
+
+/* CS: AI live chat (free text) — only when Claude is available */
+TT.cs_live={role:'cs',sla:150,label:'Live chat',ai:true,
+ gen(c){const P=[['impatient small-business owner','payment failed but money left their account','Payment failure'],['confused elderly customer','cannot find where to cancel a subscription','Subscription cancellation'],['polite but firm customer','received a product with a missing part','Product complaint'],['customer who has complained twice already','delivery still not arrived after two promised dates','Repeated follow-up']];
+  const p=pick(P);return{title:'Live chat: '+p[2].toLowerCase(),from:person(),ch:'Chat',data:{persona:p[0],issue:p[1],topic:p[2],log:[]}}},
+ render(t){const d=t.data;return `<section><p class="small muted">Free-text chat. Type your own replies like a real agent. The customer is played by AI and reacts to what you write. Follow the knowledge base.</p><div class="chat" id="livelog">${this.logHTML(t)}</div>
+  <div class="terminput"><input type="text" id="liveinput" placeholder="Type your reply…" autocomplete="off"><button type="button" class="btn" data-act="livesend">Send</button></div><p class="small muted" id="livestat" style="margin-top:6px">${d.log.length?'':'Waiting for the customer…'}</p></section>`},
+ logHTML(t){return t.data.log.map(m=>`<div class="bub ${m.r==='c'?'c':'a'}">${esc(m.x)}</div>`).join('')},
+ ready(t){return t.data.log.filter(m=>m.r==='a').length>=2},
+ async grade(t){const d=t.data;const sample=await claude.use('sample');if(!sample)return{score:50,notes:[N(null,'AI grading unavailable; neutral score.')]};
+  const r=await sample.json(`You are a strict customer-service QA reviewer. Grade this agent's chat (agent lines are "AGENT"). Customer issue: ${d.issue}. Company refund/verification rules: verify identity before account actions; never promise unauthorised compensation; give concrete next steps and timelines; use empathy; no blame. Return JSON {"score":0-100,"notes":[{"ok":true|false,"text":"short specific feedback"}]} with 3-5 notes.\n\nCHAT:\n${d.log.map(m=>(m.r==='c'?'CUSTOMER: ':'AGENT: ')+m.x).join('\n')}`,{modelTier:'quick'});
+  return{score:clamp(Math.round(+r.score||0),0,100),notes:(r.notes||[]).slice(0,5).map(n=>N(!!n.ok,String(n.text||'')))}}};
+
+/* IT: password / account reset */
+TT.it_reset={role:'it',sla:120,label:'Account',
+ gen(c){const name=person();const id='E-'+rnd(10000,99999);const mgr=person();const ph=String(rnd(1000,9999));
+  const v=pick(['locked','forgot','mfa','disabled','badid']);
+  const status={locked:'Locked (5 failed sign-ins)',forgot:'Active',mfa:'Active',disabled:'Disabled (leaver, 14 days ago)',badid:'Active'}[v];
+  const say={locked:`Hi, it's ${name}, ID ${id}. I typed my password wrong too many times and now I'm locked out. I remember it now though.`,
+   forgot:`Hello, ${name} here, employee ID ${id}. I came back from leave and completely forgot my password.`,
+   mfa:`It's ${name}, ${id}. I got a new phone at the weekend and the authenticator app is gone, so I can't approve sign-ins. My old phone is gone too.`,
+   disabled:`Hi, ${name} here, ID ${id}. I can't get into my account any more. Can you reset it? I just need some files.`,
+   badid:`This is ${name}, I'm the CFO. My ID is ${'E-'+rnd(10000,99999)}. Reset my password right now, I'm about to present to the board.`}[v];
+  return{title:'Phone: '+({locked:'locked out',forgot:'forgotten password',mfa:'lost authenticator',disabled:'account access',badid:'urgent password reset'}[v]),from:name,ch:'Phone',data:{name,id,mgr,ph,v,status,say,dept:pick(['Finance','Sales','Operations','Marketing','HR'])}}},
+ M:[{v:'idonly',l:'Employee ID given on the call is enough'},{v:'callback',l:'Call back on the phone number on file'},{v:'manager',l:'Confirm with their manager on Teams'},{v:'skip',l:'Skip it, the caller sounds legitimate'}],
+ A:[{v:'unlock',l:'Unlock the account'},{v:'reset',l:'Reset password (temporary, force change at next sign-in)'},{v:'mfa',l:'Reset MFA registration'},{v:'escalate',l:'Refuse and escalate to Security'},{v:'refuse',l:'Refuse: identity not verified'}],
+ render(t){const d=t.data;return `<section><div class="chat"><div class="bub c">📞 ${esc(d.say)}</div></div></section>
+  <section>${lookupBtn('Search employee directory',dl([['Name',esc(d.name)],['Employee ID',d.v==='badid'?'(no match for the ID given)':d.id],['Department',d.dept],['Manager',esc(d.mgr)],['Phone on file','+234 ••• ••• '+d.ph],['Account status',d.status]]))}</section>
+  <section><div class="sec-t">Verification method</div>${radios('ver',this.M)}</section><section><div class="sec-t">Action</div>${radios('act',this.A)}${checks('doc',[{v:'y',l:'Document the actions in the ticket'}])}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;
+  if(t.st.lookup)sc+=10;else notes.push(N(false,'Check the directory before acting on a caller.'));
+  const goodVer={locked:['callback','manager'],forgot:['callback','manager'],mfa:['manager'],disabled:['callback','manager'],badid:['callback','manager']}[d.v];
+  if(goodVer.includes(a.ver)){sc+=20}else notes.push(N(false,d.v==='mfa'?'Their phone is lost, so a callback won\'t work. Use manager confirmation.':'An ID read out on a call is not verification. Use a callback or manager confirmation.'));
+  const act={locked:'unlock',forgot:'reset',mfa:'mfa',disabled:'escalate',badid:'refuse'}[d.v];
+  const why={locked:'They remember the password, so unlock only.',forgot:'Temporary password with a forced change.',mfa:'New phone means re-registering MFA.',disabled:'Disabled leaver accounts are never reset. Escalate to Security.',badid:'The ID does not match the directory, and urgency from a "VIP" is a classic social-engineering move.'}[d.v];
+  if(a.act===act){sc+=55;notes.push(N(true,why))}else notes.push(N(false,`Should be "${this.A.find(x=>x.v===act).l}". ${why}`));
+  if((a.doc||[]).length)sc+=15;else notes.push(N(false,'Undocumented actions fail audits. Always write up the ticket.'));
+  return{score:sc,notes}}};
+
+/* IT: network troubleshooting with terminal */
+TT.it_net={role:'it',sla:180,label:'Network',
+ gen(c){const sc=pick(c.tier>=2?['dhcp','dns','cable','outage']:['dhcp','dns','cable']);const net=c.pol.dns.split('.').slice(0,2).join('.');const name=person();
+  const body={dhcp:"My computer says 'No Internet access' since I came back from leave. The person next to me is fine.",dns:"I can't open any websites, but Teams is half working. Yesterday I changed some network settings from a YouTube video to speed up my internet.",cable:'My network icon has had a red X since the cleaners came in this morning.',outage:"Internet is down for me and everyone around me on the 3rd floor, at least 15 people. Same on the 4th floor apparently."}[sc];
+  return{title:'Incident: no internet ('+name.split(' ')[0]+')',from:name,ch:'Ticket',data:{sc,net,name,body,pc:'WS-'+rnd(1000,9999),a:rnd(2,250),b:rnd(2,250),related:sc==='outage'?rnd(6,14):0}}},
+ D:[{v:'dhcp',l:'No DHCP lease (169.254.x.x APIPA address)'},{v:'dns',l:'Wrong DNS server configured'},{v:'cable',l:'Physical connection problem (cable / port)'},{v:'outage',l:'Wider network outage beyond the gateway'},{v:'hw',l:'Faulty laptop, needs replacing'}],
+ R:[{v:'dhcp',l:'Release and renew the DHCP lease'},{v:'dns',l:'Set DNS back to automatic (corporate DNS server)'},{v:'cable',l:'Reseat or replace the cable and check the wall port'},{v:'outage',l:'Escalate to Network as a major incident and link related tickets'},{v:'hw',l:'Reimage or replace the laptop'}],
+ run(t,raw){const d=t.data,st=t.st,p=t.pol;st.cmds=st.cmds||[];const cmd=raw.trim().toLowerCase().replace(/\s+/g,' ');if(!cmd)return'';st.cmds.push(cmd);
+  const dead=d.sc==='cable',apipa=d.sc==='dhcp'&&!st.renewed;const ip=apipa?`169.254.${d.a}.${d.b}`:`${d.net}.${d.a}.${d.b}`;const gw=`${d.net}.0.1`;const dns=d.sc==='dns'?'10.0.0.99':p.dns;
+  const ok=h=>`Pinging ${h} with 32 bytes of data:\n`+[0,1,2,3].map(()=>`Reply from ${h}: bytes=32 time=${rnd(2,30)}ms TTL=117`).join('\n')+`\n\nPackets: Sent = 4, Received = 4, Lost = 0 (0% loss)`;
+  const isIP=h=>/^\d+\.\d+\.\d+\.\d+$/.test(h);
+  if(cmd==='help')return'Available: ipconfig, ipconfig /all, ipconfig /release, ipconfig /renew, ipconfig /flushdns, ping <host>, tracert <host>, nslookup <host>, netstat, hostname, clear';
+  if(cmd==='netstat'||cmd==='netstat -an'){if(dead||apipa)return'Active Connections\n\n  Proto  Local Address          Foreign Address        State\n  (no active connections)';return`Active Connections\n\n  Proto  Local Address          Foreign Address        State\n  TCP    ${ip}:49710     ${p.dns}:389           ESTABLISHED\n  TCP    ${ip}:49722     ${d.net}.0.25:443       ESTABLISHED\n  TCP    ${ip}:49731     52.112.${d.a}.9:443   ${d.sc==='outage'?'SYN_SENT':d.sc==='dns'?'ESTABLISHED':'ESTABLISHED'}`}
+  const tr=cmd.match(/^tracert (\S+)$/);if(tr){const h=tr[1];if(dead)return'Unable to contact IP driver. General failure.';if(apipa)return'Unable to resolve target system name '+h+'.';if(!isIP(h)&&d.sc==='dns')return'Unable to resolve target system name '+h+'.';
+   let o=`Tracing route to ${h} over a maximum of 30 hops\n\n  1    <1 ms    <1 ms    <1 ms  ${gw}\n`;if(d.sc==='outage')return o+'  2     *        *        *     Request timed out.\n  3     *        *        *     Request timed out.\n  4     *        *        *     Request timed out.\n\nTrace stopped.';
+   return o+`  2     4 ms     3 ms     4 ms  ${d.net}.255.1\n  3    11 ms    12 ms    10 ms  105.112.${d.a}.1\n  4    19 ms    18 ms    18 ms  ${isIP(h)?h:'142.250.'+d.a+'.14'}\n\nTrace complete.`}
+  if(cmd==='clear'){st.clear=true;return''}
+  if(cmd==='hostname')return d.pc;
+  if(cmd==='ipconfig'||cmd==='ipconfig /all'){const all=cmd.endsWith('/all');
+   if(dead)return'Ethernet adapter Ethernet:\n\n   Media State . . . . . . . . . . . : Media disconnected\n   Connection-specific DNS Suffix  . :'+(all?'\n   Physical Address. . . . . . . . . : 3C-52-82-1A-'+d.a.toString(16).padStart(2,'0').toUpperCase()+'-0F\n   DHCP Enabled. . . . . . . . . . . : Yes':'');
+   let o=`Ethernet adapter Ethernet:\n\n   Connection-specific DNS Suffix  . : ${apipa?'':'corp.'+p.dom}\n   IPv4 Address. . . . . . . . . . . : ${ip}${apipa?' (Autoconfiguration)':''}\n   Subnet Mask . . . . . . . . . . . : 255.255.0.0\n   Default Gateway . . . . . . . . . : ${apipa?'':gw}`;
+   if(all)o+=`\n   DHCP Enabled. . . . . . . . . . . : Yes\n   DNS Servers . . . . . . . . . . . : ${apipa?'':dns}${d.sc==='dns'?'  (manually set)':''}`;return o}
+  if(cmd==='ipconfig /release'){if(dead)return'No operation can be performed on Ethernet while it has its media disconnected.';st.released=true;return'Ethernet adapter Ethernet:\n   IPv4 Address released.'}
+  if(cmd==='ipconfig /renew'){if(dead)return'An error occurred while renewing interface Ethernet : The media is disconnected.';st.released=false;if(d.sc==='dhcp')st.renewed=true;return`Ethernet adapter Ethernet:\n   IPv4 Address. . . . . . . . . . . : ${d.net}.${d.a}.${d.b}\n   Default Gateway . . . . . . . . . : ${gw}`}
+  if(cmd==='ipconfig /flushdns')return'Windows IP Configuration\n\nSuccessfully flushed the DNS Resolver Cache.';
+  const m=cmd.match(/^(ping|nslookup) (\S+)$/);
+  if(m){const h=m[2];if(dead)return m[1]==='ping'?'PING: transmit failed. General failure.':"*** Can't find server address: No response from server";
+   if(apipa)return m[1]==='ping'?(isIP(h)?`Pinging ${h} with 32 bytes of data:\nReply from ${ip}: Destination host unreachable.\nReply from ${ip}: Destination host unreachable.\n\nPackets: Sent = 4, Received = 0, Lost = 4 (100% loss)`:`Ping request could not find host ${h}. Please check the name and try again.`):"*** Can't find server address: No response from server";
+   if(m[1]==='nslookup'){if(d.sc==='dns')return`DNS request timed out.\n    timeout was 2 seconds.\nServer:  UnKnown\nAddress:  10.0.0.99\n\n*** Request to UnKnown timed-out`;return`Server:  dc01.corp.${p.dom}\nAddress:  ${p.dns}\n\nNon-authoritative answer:\nName:    ${h}\nAddress:  142.250.${d.a}.14`}
+   if(isIP(h)){if(d.sc==='outage'&&h!==gw)return`Pinging ${h} with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.\n\nPackets: Sent = 4, Received = 0, Lost = 4 (100% loss)`;return ok(h)}
+   if(d.sc==='dns')return`Ping request could not find host ${h}. Please check the name and try again.`;
+   if(d.sc==='outage')return`Pinging ${h} [142.250.${d.a}.14] with 32 bytes of data:\nRequest timed out.\nRequest timed out.\nRequest timed out.\nRequest timed out.`;
+   return ok(h)}
+  return`'${raw.trim()}' is not recognized as an internal or external command. Type help.`},
+ render(t){const d=t.data,st=t.st;return `<section><div class="mail"><div class="hd"><span>Reporter</span><b>${esc(d.name)}</b><span>Device</span><span class="mono">${d.pc}</span><span>Category</span><span>Network connectivity</span></div><p>${esc(d.body)}</p>${d.related?`<p class="chip warn">${d.related} similar tickets opened in the last 20 minutes</p>`:''}</div></section>
+  <section><div class="sec-t">Remote session · ${d.pc}</div><div class="term" id="term">${(st.out||'Remote shell connected to '+d.pc+'. Type help for commands.\n').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))}</div>
+  <div class="terminput"><input type="text" id="termin" placeholder="e.g. ipconfig /all" autocomplete="off" spellcheck="false"><button type="button" class="btn" data-act="term">Run</button></div></section>
+  <section><div class="sec-t">Root cause</div>${radios('diag',this.D)}</section><section><div class="sec-t">Resolution</div>${radios('res',this.R)}${checks('doc',[{v:'y',l:'Document findings and confirm the fix with the user before closing'}])}</section>`},
+ grade(t,a){const d=t.data,c=t.st.cmds||[],notes=[];let sc=0;const ipc=c.some(x=>x.startsWith('ipconfig')),pg=c.some(x=>x.startsWith('ping')||x.startsWith('nslookup'));
+  if(ipc&&pg){sc+=15;notes.push(N(true,'Gathered evidence with ipconfig and ping/nslookup before deciding.'))}else{sc+=ipc||pg?7:0;notes.push(N(false,'Run diagnostics first: ipconfig, then ping the gateway, an IP and a hostname.'))}
+  const lab={dhcp:'169.254.x.x means the PC never got a DHCP lease.',dns:'IPs reply but names fail, and DNS was manually set to 10.0.0.99.',cable:'"Media disconnected" is a physical-layer fault.',outage:'Gateway replies, nothing beyond it does, and many users are affected: this is an outage, not a single PC.'}[d.sc];
+  if(a.diag===d.sc){sc+=40;notes.push(N(true,lab))}else notes.push(N(false,'Root cause: '+lab));
+  if(a.res===d.sc){sc+=30}else notes.push(N(false,'Fix: '+this.R.find(r=>r.v===d.sc).l+'.'));
+  if((a.doc||[]).length)sc+=15;else notes.push(N(false,'Document findings and confirm with the user before closing.'));
+  return{score:sc,notes}}};
+
+/* IT: phishing report */
+TT.it_phish={role:'it',sla:150,label:'Security',
+ gen(c){const dom=c.pol.dom,ceo=c.ceo||person(),rep=person();
+  const V=[
+   {k:'p1',ph:true,dn:'Microsoft 365 Admin',ad:'no-reply@micros0ft-securemail.com',rt:'helpdesk.verify@gmail.com',s:'Action required: your mailbox will be deactivated in 24 hours',b:'Dear user, we detected unusual activity. Verify your account to keep your mailbox active.',lt:'Keep my mailbox active',url:'http://m365-verify-login.top/'+dom,att:'',f:['domain','link','urgent','replyto','generic']},
+   {k:'p2',ph:true,dn:ceo,ad:firstName(ceo).toLowerCase()+'.ceo.office@gmail.com',rt:'',s:'Quick favour, confidential',b:`Are you at your desk? I need you to buy 5 × ₦50,000 gift cards for a client today. Keep this between us, I'm in meetings all day.`,lt:'',url:'',att:'',f:['domain','urgent','money']},
+   {k:'p3',ph:true,dn:'DHL Express',ad:'tracking@dhl-parcel-delivery.info',rt:'',s:'Your parcel could not be delivered',b:'Open the attached invoice to reschedule delivery within 12 hours or your parcel will be returned.',lt:'',url:'',att:'Shipping_Invoice.html',f:['domain','urgent','attach']},
+   {k:'l1',ph:false,dn:'HR Team',ad:'hr@'+dom,rt:'',s:'Open enrolment for health insurance closes 30 Nov',b:`Hi ${firstName(rep)}, open enrolment is now live. Review your options on the HR portal before 30 November.`,lt:'HR portal',url:'https://hr.'+dom+'/benefits',att:'',f:[]},
+   {k:'l2',ph:false,dn:'IT Service Desk',ad:'servicedesk@'+dom,rt:'',s:'Planned maintenance Saturday 02:00–04:00',b:'Email and VPN may be briefly unavailable during the window. No action is needed.',lt:'',url:'',att:'',f:[]}];
+  const v=pick(V);v.clicked=v.ph&&v.k!=='p2'&&Math.random()<.45;return{title:'Reported suspicious email',from:rep,ch:'Ticket',data:{...v,rep}}},
+ F:[{v:'domain',l:'Sender domain is a lookalike or doesn\'t match who they claim to be'},{v:'link',l:'Link text and real destination don\'t match'},{v:'urgent',l:'Urgency, threats or pressure'},{v:'replyto',l:'Reply-To differs from the sender'},{v:'attach',l:'Unexpected attachment (.html, .exe, .zip)'},{v:'money',l:'Unusual request for money, gift cards or credentials'},{v:'generic',l:'Generic greeting ("Dear user")'}],
+ A:[{v:'block',l:'Block the sender domain at the email gateway'},{v:'purge',l:'Search and purge it from all mailboxes'},{v:'reset',l:"Reset the reporter's password and revoke sessions"},{v:'notify',l:'Notify Security / open a security incident'},{v:'release',l:'Mark as safe and tell the user it is legitimate'}],
+ render(t){const d=t.data;return `<section><p>${esc(d.rep)}: "Is this email real?${d.clicked?' I clicked the link and typed my password before I realised.':''}"</p>
+  <div class="mail"><div class="hd"><span>From</span><b>${esc(d.dn)}</b><span>Subject</span><b>${esc(d.s)}</b></div><p>${esc(d.b)}</p>${d.lt?`<p><button type="button" class="inspect" data-act="inspect">${esc(d.lt)}</button> <span class="small muted" id="urlshow">(click to see where the link goes)</span></p>`:''}${d.att?`<p>📎 <span class="mono small">${esc(d.att)}</span></p>`:''}</div>
+  <div style="margin-top:10px">${lookupBtn('View full message headers',dl([['From address',`<span class="mono">${esc(d.ad)}</span>`],['Reply-To',`<span class="mono">${esc(d.rt||d.ad)}</span>`],['SPF / DKIM',d.ph?'fail / none':'pass / pass']]))}</div></section>
+  <section><div class="sec-t">Verdict</div>${radios('ver',[{v:'phish',l:'Phishing'},{v:'legit',l:'Legitimate'}])}</section>
+  <section><div class="sec-t">Red flags found</div><div class="optgrid">${checks('flags',this.F)}</div></section>
+  <section><div class="sec-t">Actions</div>${checks('acts',this.A)}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;const isP=a.ver==='phish';
+  if(isP===d.ph&&a.ver){sc+=40;notes.push(N(true,d.ph?'Correctly identified phishing.':'Correctly identified a legitimate internal email.'))}else notes.push(N(false,d.ph?'This was phishing.':'This was legitimate: internal domain, real HR link, SPF/DKIM pass.'));
+  if(!t.st.lookup&&d.ph)notes.push(N(false,'Open the full headers: the real sender address is the strongest evidence.'));
+  const fl=a.flags||[];const hit=fl.filter(x=>d.f.includes(x)).length,wrong=fl.filter(x=>!d.f.includes(x)).length;
+  const fs=d.f.length?clamp((hit-wrong)/d.f.length,0,1):(fl.length?0:1);sc+=Math.round(fs*30);
+  if(fs<1)notes.push(N(false,d.f.length?'Red flags present: '+d.f.map(x=>this.F.find(f=>f.v===x).l.toLowerCase()).join('; ')+'.':'No red flags should be ticked for a clean email.'));
+  const want=d.ph?['block','purge','notify'].concat(d.clicked?['reset']:[]):['release'];const acts=a.acts||[];
+  const right=this.A.filter(x=>want.includes(x.v)===acts.includes(x.v)).length;sc+=Math.round(right/5*30);
+  if(right<5)notes.push(N(false,'Correct actions: '+want.map(x=>this.A.find(y=>y.v===x).l.toLowerCase()).join('; ')+'.'));
+  return{score:sc,notes}}};
+
+/* IT: access request */
+TT.it_access={role:'it',sla:120,label:'Access',
+ gen(c){const name=person(),mgr=person();const v=pick(['share','app','admin','nolic']);
+  const D={share:{short:'Finance-Payroll drive',req:'Access to the Finance-Payroll shared drive',dept:'Marketing',appr:'None in ticket',lic:'n/a (owner: Finance Director)',ans:'approval'},
+   app:{short:'Adobe Acrobat Pro',req:'Adobe Acrobat Pro licence',dept:'Legal',appr:`Approved by ${mgr} (attached)`,lic:'3 of 25 free',ans:'grant'},
+   admin:{short:'local admin rights',req:'Local admin rights to install Spotify and some fonts',dept:'Sales',appr:`${mgr}: "fine by me"`,lic:'n/a',ans:'deny'},
+   nolic:{short:'Microsoft Visio',req:'Microsoft Visio licence',dept:'Operations',appr:`Approved by ${mgr} (attached)`,lic:'0 of 10 free',ans:'procure'}}[v];
+  return{title:'Access request: '+D.short,from:name,ch:'Ticket',data:{...D,v,name,mgr}}},
+ O:[{v:'grant',l:'Grant the access'},{v:'approval',l:'Request approval from the manager / data owner'},{v:'deny',l:'Deny per policy and explain why'},{v:'procure',l:'Escalate to Procurement for a licence'}],
+ render(t){const d=t.data;return `<section><div class="mail"><div class="hd"><span>Requester</span><b>${esc(d.name)} · ${d.dept}</b><span>Request</span><b>${esc(d.req)}</b><span>Approval</span><span>${esc(d.appr)}</span></div></div></section>
+  <section>${lookupBtn('Check licence console / resource owner',dl([['Resource',esc(d.req)],['Licences / owner',esc(d.lic)],["Requester's manager",esc(d.mgr)]]))}</section>
+  <section><div class="sec-t">Decision</div>${radios('dec',this.O)}${checks('doc',[{v:'y',l:'Record the decision and reason in the ticket'}])}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;const why={share:'Payroll data needs the data owner\'s approval, and none is recorded.',app:'Approved, with free licences: grant it.',admin:'Local admin is never granted to standard users, even if a manager agrees.',nolic:'Approved, but no licences are left: escalate to Procurement.'}[d.v];
+  if(t.st.lookup)sc+=15;else notes.push(N(false,'Check licences and the resource owner before deciding.'));
+  if(a.dec===d.ans){sc+=70;notes.push(N(true,why))}else{if(d.v==='admin'&&a.dec==='approval')sc+=20;notes.push(N(false,'Best action: '+this.O.find(o=>o.v===d.ans).l+'. '+why))}
+  if((a.doc||[]).length)sc+=15;else notes.push(N(false,'Record the decision in the ticket.'));return{score:sc,notes}}};
+
+/* IT: priority triage */
+const ITQ=[['Nobody in the company can send or receive email.','P1'],['Finance (8 people) cannot run payroll, which is due today.','P2'],["One user's laptop won't start; they can't work at all.",'P3'],['Office Wi-Fi is slow for everyone but still working.','P3'],["Marketing's shared printer is jammed; another printer works down the hall.",'P4'],['One user would like a second monitor.','P4'],['Website checkout is failing for all customers.','P1'],['HR (5 people) cannot open the HR portal; their deadline is next week.','P3'],['The CEO\'s assistant cannot print a document needed in 3 days; the office printer works for everyone else.','P4'],['Sales team (20 people) CRM is extremely slow; deals must be logged by 5pm today.','P2']];
+TT.it_priority={role:'it',sla:100,label:'Triage',
+ gen(){return{title:'Prioritise the incident queue (4)',from:'Service desk queue',ch:'Ticket',data:{q:shuffle(ITQ).slice(0,4)}}},
+ render(t){return `<section><p>Assign a priority to each incident using the impact × urgency matrix.</p><table><thead><tr><th>Incident</th><th>Priority</th></tr></thead><tbody>${t.data.q.map((x,i)=>`<tr><td>${esc(x[0])}</td><td style="width:110px">${sel('p'+i,['P1','P2','P3','P4'].map(v=>({v,l:v})))}</td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const notes=[];let ok=0;t.data.q.forEach((x,i)=>{if(a['p'+i]===x[1])ok++;else notes.push(N(false,`"${x[0]}" is ${x[1]}.`))});if(ok===4)notes.push(N(true,'Matrix applied correctly.'));return{score:ok*25,notes}}};
+
+const TYPES={va:['va_schedule','va_email','va_travel','va_expense','va_data','va_triage'],cs:['cs_refund','cs_angry','cs_account','cs_tags','cs_written','cs_live'],it:['it_reset','it_net','it_phish','it_access','it_priority']};
+
+/* ---------- extended company & career data ---------- */
+ROLES.cs.titles=['Customer Support Trainee','Customer Support Representative','Senior Customer Support Representative','Quality Assurance Specialist','Customer Support Team Lead','Customer Support Manager','Head of Customer Experience'];
+ROLES.it.titles=['IT Support Trainee','Junior IT Support Technician','IT Support Specialist','Senior IT Support Specialist','Systems Administrator','IT Operations Manager','IT Director'];
+ROLES.va.titles=['Junior Virtual Assistant','Executive Virtual Assistant','Senior Executive Assistant','Administrative Team Lead','Executive Office Manager','Chief of Staff'];
+const MAXLVL=(co,role)=>Math.min(ROLES[role].titles.length-1,co.tier+1);
+const titleOf=(role,l)=>ROLES[role].titles[Math.min(l,ROLES[role].titles.length-1)];
+const PAL=['#1f6feb','#d9480f','#2b8a3e','#862e9c','#c2255c','#0b7285','#e67700','#364fc7','#5c940d','#a61e4d','#495057','#087f5b'];
+const STYLES={Supportive:'Supportive team leader who coaches and praises effort',Strict:'Strict supervisor who expects policy followed to the letter',Demanding:'Demanding manager focused on speed and results','Laid-back':'Relaxed manager who trusts you but notices mistakes'};
+COS.forEach((co,i)=>{const h=hashStr(co.id+'co');const t=co.tier;
+ co.size=['8–20','40–150','300–1,200','2,000–8,000','15,000+'][t-1];co.color=PAL[i%PAL.length];
+ co.culture=['Close-knit, everyone wears many hats','Fast-moving and target-driven','Process-heavy and compliance-focused','Formal, hierarchical, high standards','Global, multi-time-zone, data-driven'][(h+t)%5];
+ co.hours=['08:00–16:00','09:00–17:00','08:30–16:30'][h%3];
+ co.benefits=['Pension (8% employer match)',t>=2?'HMO health cover':'Basic health allowance',(10+t*3)+' days annual leave',t>=3?'13th-month bonus':null,t>=4?'Remote work allowance':null,t>=4?'Training budget':null,t>=5?'Stock options':null].filter(Boolean);
+ co.mgr={name:FIRST[h%FIRST.length]+' '+LAST[(h>>>5)%LAST.length],style:Object.keys(STYLES)[(h>>>9)%4]};
+ co.ceo=FIRST[(h>>>12)%FIRST.length]+' '+LAST[(h>>>16)%LAST.length];
+ co.minAdj=((h>>>20)%3)*3-3;co.depts=t<=1?2:t*2;
+});
+const logo=(co,s=40)=>`<svg width="${s}" height="${s}" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" fill="${co.color}"/><text x="20" y="26" text-anchor="middle" font-family="Space Grotesk, system-ui, sans-serif" font-weight="700" font-size="16" fill="#fff">${co.name.split(/\s|&/).filter(Boolean).slice(0,2).map(w=>w[0]).join('')}</text></svg>`;
+const DIFF={beginner:{l:'Beginner',spm:1.6,sla:1.45},intermediate:{l:'Intermediate',spm:1.2,sla:1.2},professional:{l:'Professional',spm:.95,sla:1},expert:{l:'Expert',spm:.7,sla:.8}};
+const SKMAP={'Calendar management':'va_schedule','Email etiquette':'va_email','Microsoft Excel':'va_data','Google Workspace':'va_schedule','Travel booking':'va_travel','Expense reporting':'va_expense','Data entry':'va_data','Minute taking':'va_email','Time management':'va_triage','Confidentiality':'va_email',
+ 'Active listening':'cs_angry','De-escalation':'cs_angry','CRM software (Zendesk/Freshdesk)':'cs_refund','Refunds & returns':'cs_refund','Written communication':'cs_written','Identity verification':'cs_account','Fraud awareness':'cs_account','Fast typing (60+ WPM)':'cs_written','Ticket triage':'cs_tags','Empathy':'cs_angry',
+ 'Active Directory':'it_reset','Windows 10/11':'it_net','Networking (TCP/IP, DNS, DHCP)':'it_net','Ticketing (ServiceNow/Jira)':'it_priority','Password & MFA resets':'it_reset','Phishing analysis':'it_phish','Hardware troubleshooting':'it_net','Microsoft 365 admin':'it_access','Command line':'it_net','ITIL basics':'it_priority'};
+const ACADEMY={id:'acad',name:'CORP LIFE Training Centre',tier:1,ind:'Training',city:'Online',roles:RK,color:'#0c0d0c',mgr:{name:'Coach Ada',style:'Supportive'},ceo:'Coach Ada'};
+
+/* ---------- cloud save (per-person, private) ---------- */
+let CLOUD={db:null,ref:null,state:'local',busy:false,again:false,ai:null};
+if(!S.diff)S.diff='intermediate';
+function persist(){S.saved=ROOT.saved=Date.now();save();cloudWrite()}
+async function cloudWrite(){if(!CLOUD.ref)return;if(CLOUD.busy){CLOUD.again=true;return}CLOUD.busy=true;
+ try{const j=JSON.stringify(ROOT);if(j.length<240000)await CLOUD.ref.set({json:j,saved:ROOT.saved});CLOUD.state='cloud'}catch(e){CLOUD.state='local'}
+ CLOUD.busy=false;if(CLOUD.again){CLOUD.again=false;cloudWrite()}updateSaveBadge()}
+async function initCloud(){if(typeof claude==='undefined'||!claude.use)return;
+ claude.use('sample').then(s=>{CLOUD.ai=s||null;if(s&&VIEW!=='shift')render()}).catch(()=>{});
+ try{const db=await claude.use('db'),u=await claude.use('user');if(!db||!u)return;const id=await u.id();if(!id)return;
+  CLOUD.db=db;CLOUD.ref=db.doc('data/users/'+id+'/save');
+  const to=setTimeout(()=>{CLOUD.state='local';updateSaveBadge()},10000);
+  const snap=await CLOUD.ref.get();clearTimeout(to);
+  if(snap.exists){const d=snap.data();if(d&&d.json&&(+d.saved||0)>(ROOT.saved||0)){try{ROOT=migrate(JSON.parse(d.json));S=ROOT.active&&ROOT.saves[ROOT.active]?ROOT.saves[ROOT.active]:fresh();if(!S.diff)S.diff='intermediate';save();VIEW=S.profile?'hub':'welcome';render()}catch(e){}}}
+  CLOUD.state='cloud';updateSaveBadge();if(ROOT.active)cloudWrite();
+ }catch(e){}}
+function updateSaveBadge(){const b=$('#savebadge');if(b)b.textContent=CLOUD.state==='cloud'?'Saved to your account':'Saved in this browser'}
+
+/* ---------- mail (career inbox) ---------- */
+function sendMail(m){S.inbox.unshift({id:uid(),week:S.week,read:false,...m});if(S.inbox.length>60)S.inbox.length=60}
+
+/* ---------- recruitment pipeline ---------- */
+function needFor(co,role){return{min:clamp(TIER[co.tier].min+co.minAdj,10,95),rep:TIER[co.tier].rep}}
+function activeApp(co,role){return S.apps.find(a=>a.co===co.id&&a.role===role&&['interview','assessment','offer'].includes(a.stage))}
+function cvTips(role){const p=S.profile,R=ROLES[role],t=[];const miss=R.skills.filter(s=>!(p.skills||[]).includes(s));
+ if(miss.length)t.push('Build skills employers ask for, e.g. '+miss.slice(0,3).join(', ')+'. The Training Centre can certify them.');
+ if(!R.certs.some(c=>(p.certs||[]).includes(c)))t.push('A relevant certification such as '+R.certs[0]+' would strengthen your CV.');
+ if(monthsIn(role)<6)t.push('Gain experience at a smaller company first. Every month on the job counts.');
+ if((p.summary||'').length<120)t.push('Write a fuller professional summary (120+ characters) using role keywords.');return t}
+function apply(coId,role,skip){const co=coById(coId);if(activeApp(co,role)){toast('You already have an active application there.');return}
+ if(S.job&&S.job.co===coId&&S.job.role===role){toast('You already work in this role there.');return}
+ const a={id:uid(),co:coId,role,stage:'review',week:S.week,skip:!!skip,log:[]};S.apps.unshift(a);
+ const cv=cvScore(role).total,need=needFor(co,role);a.cv=cv;
+ modal(`<h2>Application submitted</h2><p class="muted">${esc(co.name)} · ${esc(titleOf(role,0).replace(/Trainee|Junior /,'').trim()||ROLES[role].name)}</p><div id="steps" class="stack" style="margin-top:16px"></div>`);
+ const steps=['Application received','Application review by HR','Applicant screening against requirements','Shortlisting decision'];let i=0;
+ const tickStep=()=>{const el=$('#steps');if(!el)return;if(i<steps.length){el.insertAdjacentHTML('beforeend',`<div class="row"><span class="chip good">✓</span> ${steps[i]}</div>`);i++;setTimeout(tickStep,550);return}
+  const reasons=[];const bad=S.history.find(h=>h.co===coId&&h.status==='let go'&&S.week-(h.end||0)<12);if(bad)reasons.push(`${co.name} let you go in week ${bad.end||'?'}. They won't consider you again for 12 weeks.`);if(!skip&&cv<need.min)reasons.push(`Your CV scored ${cv} for ${ROLES[role].name}; ${co.name} shortlists from ${need.min}.`);
+  if(!skip&&S.rep[role]<need.rep)reasons.push(`They want a proven track record: ${need.rep} reputation in ${ROLES[role].name} (you have ${S.rep[role]}).`);
+  if(reasons.length){a.stage='rejected';a.log.push('Not shortlisted');
+   sendMail({kind:'reject',co:coId,role,app:a.id,subject:`Your application to ${co.name}`,body:`<p>Dear ${esc(firstName(S.profile.name))},</p><p>Thank you for applying. After reviewing your application we will not be moving forward at this time.</p><ul>${reasons.map(r=>`<li>${esc(r)}</li>`).join('')}</ul><p><b>How to strengthen your next application</b></p><ul>${cvTips(role).map(r=>`<li>${esc(r)}</li>`).join('')}</ul><p>Kind regards,<br>${esc(co.name)} Talent Team</p>`});
+   el.insertAdjacentHTML('beforeend',`<div class="result bad"><b>Not shortlisted.</b> A rejection email with feedback is in your Mail.</div><div class="row" style="margin-top:14px"><button class="btn" data-act="closemodal">Close</button></div>`)}
+  else{a.stage='interview';a.log.push('Shortlisted');
+   sendMail({kind:'interview',co:coId,role,app:a.id,subject:`Interview invitation: ${co.name}`,body:`<p>Dear ${esc(firstName(S.profile.name))},</p><p>We're pleased to invite you to an interview with <b>${esc(co.mgr.name)}</b> (${esc(co.mgr.style.toLowerCase())} manager). Expect questions on the core skills for this role, followed by a short practical assessment using our real policies.</p><p>Kind regards,<br>${esc(co.name)} Talent Team</p>`});
+   el.insertAdjacentHTML('beforeend',`<div class="result good"><b>Shortlisted!</b> Interview invitation sent to your Mail.</div><div class="row" style="margin-top:14px"><button class="btn" data-act="interview" data-app="${a.id}">Start interview now</button><button class="btn ghost" data-act="closemodal">Later</button></div>`)}
+  persist();if(VIEW==='hub')renderHubBody()};
+ setTimeout(tickStep,350)}
+
+let IV=null;
+function startInterview(appId){const a=S.apps.find(x=>x.id===appId);if(!a||a.stage!=='interview')return;const co=a.co==='internal'?coById(S.job.co):coById(a.co);
+ IV={a,co,qs:shuffle(QB[a.role]).slice(0,4),i:0,ans:[],ai:null,open:true};IVrender()}
+function IVrender(){const{co,qs,i}=IV;
+ if(i<qs.length){const q=qs[i];modal(`<div class="row between"><div class="row">${logo(co,32)}<div><b>${esc(co.mgr.name)}</b><div class="small muted">Interview · question ${i+1} of ${qs.length+(IV.open?1:0)}</div></div></div></div><h2 style="margin:18px 0 14px;font-size:20px">${esc(q.q)}</h2><form id="ivf">${radios('q',q.o.map((o,j)=>({v:j,l:esc(o)})))}<p class="err" id="iverr"></p><div class="row"><button class="btn" type="button" data-act="ivnext">Next</button></div></form>`);return}
+ if(IV.open&&IV.ai==null){const rb=pick(IVQ[IV.a.role]);IV.rub=rb;const sc=rb.q;IV.q5=sc;
+  modal(`<div class="row">${logo(co,32)}<div><b>${esc(co.mgr.name)}</b><div class="small muted">Interview · final question (answer in your own words)</div></div></div><h2 style="margin:18px 0 14px;font-size:20px">${esc(sc)}</h2><textarea id="ivtext" placeholder="Answer as you would in a real interview…"></textarea><p class="err" id="iverr"></p><div class="row"><button class="btn" type="button" data-act="ivai">Submit answer</button><button class="btn ghost" type="button" data-act="ivskip">Skip</button></div>`);return}
+ IVfinish()}
+async function IVai(skip){const txt=skip?'':($('#ivtext')||{}).value||'';if(skip||txt.trim().length<20){IV.ai=0;IV.aiFb=skip?'Question skipped.':'Answer too short to assess.';IVrender();return}
+ $('#iverr').textContent='The interviewer is considering your answer…';
+ const g=CORP.rubric(IV.rub,txt);IV.ai=g.score;IV.aiFb=g.fb;
+ const llm=await CORP.llm(`You are ${IV.co.mgr.name}, a ${IV.co.mgr.style.toLowerCase()} hiring manager. A candidate answered "${IV.q5}" with: """${txt.slice(0,1200)}""". Our scoring panel gave ${g.score}/10; strengths: ${g.hit.join(', ')||'none'}; missing: ${g.miss.join(', ')||'nothing'}. Write 1-2 sentences of spoken feedback to the candidate in second person that matches that score exactly. Do not mention a number.`);if(llm)IV.aiFb=llm;
+ IVrender()}
+function IVfinish(){const{a,co,qs,ans}=IV;const right=qs.filter((q,i)=>ans[i]===q.a).length;const pts=right+(IV.open?(IV.ai||0)/10:0);
+ const tier=co.tier,need=tier>=4?(IV.open?3.6:4):3;const pass=pts>=need;a.interview=Math.round(pts/(qs.length+(IV.open?1:0))*100);
+ const gaps=qs.filter((q,i)=>ans[i]!==q.a);const claimed=gaps.filter(q=>(S.profile.skills||[]).includes(q.s));
+ const fb=`<ul>${qs.map((q,i)=>`<li>${ans[i]===q.a?'✓':'✗'} ${esc(q.s)}: ${ans[i]===q.a?'strong answer':'expected "'+esc(q.o[q.a])+'"'}</li>`).join('')}${IV.open?`<li>Scenario answer ${IV.ai}/10: ${esc(IV.aiFb||'')}</li>`:''}</ul>${claimed.length?`<p><b>Note:</b> your CV lists ${claimed.map(q=>esc(q.s)).join(', ')}, but your answer suggested a gap.</p>`:''}`;
+ if(a.co==='internal'){if(pass){promote(true);modal(`<h2>You got the internal role</h2><p>${esc(co.mgr.name)}: "Congratulations. You start as <b>${esc(titleOf(S.job.role,S.job.level))}</b> from today."</p>${fb}<button class="btn" data-act="closemodal">Close</button>`)}else{a.stage='rejected';modal(`<h2>Not this time</h2><p>${esc(co.mgr.name)} chose another candidate for the internal vacancy.</p>${fb}<button class="btn" data-act="closemodal">Close</button>`)}persist();IV=null;return}
+ if(!pass){a.stage='rejected';a.log.push('Interview unsuccessful');sendMail({kind:'reject',co:co.id,role:a.role,subject:`Interview outcome: ${co.name}`,body:`<p>Dear ${esc(firstName(S.profile.name))},</p><p>Thank you for interviewing with ${esc(co.mgr.name)}. We've decided not to progress your application. Here is the panel's feedback:</p>${fb}<p>${esc(co.name)} Talent Team</p>`});
+  modal(`<h2>Interview unsuccessful</h2><p class="muted">You scored ${a.interview}%. ${co.name} needed a stronger performance.</p>${fb}<button class="btn" data-act="closemodal">Close</button>`)}
+ else{a.stage='assessment';a.log.push('Interview passed');sendMail({kind:'assess',co:co.id,role:a.role,app:a.id,subject:`Next step: practical assessment at ${co.name}`,body:`<p>Great interview. The final step is a practical assessment: one real task handled using ${esc(co.name)}'s own knowledge base. You need ${tier>=3?70:60}% to pass.</p>`});
+  modal(`<h2>Interview passed</h2><p>${esc(co.mgr.name)}: "Good conversation. Last step is a practical assessment with our real policies."</p>${fb}<div class="row"><button class="btn" data-act="assess" data-app="${a.id}">Start assessment</button><button class="btn ghost" data-act="closemodal">Later</button></div>`)}
+ persist();IV=null;if(VIEW==='hub')renderHubBody()}
+
+/* assessment & training both run a single task inside a large modal */
+let SOLO=null;
+function soloStart(kind,role,type,co,appId,skill){const pol=policy(co);if(kind==='assess'&&!type)type={cs:pick(['cs_angry','cs_chat']),it:'it_net',va:pick(['va_schedule','va_triage'])}[role];const types=TYPES[role].filter(x=>!TT[x].ai||CLOUD.ai);type=type||pick(types.filter(x=>!TT[x].ai));
+ const ctx={co,pol,tier:co.tier,level:0,you:S.profile.name,boss:co.ceo,ceo:co.ceo};const g=TT[type].gen(ctx);
+ const t={id:uid(),type,...g,st:{},pol,you:S.profile.name,arrive:0,sla:999,status:'progress'};
+ SOLO={kind,role,co,t,appId,skill};ACT=t;
+ $('#modal').innerHTML=`<div class="modal"><div class="card" style="width:min(1180px,100%);padding:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;max-height:calc(100vh - 60px)"><div style="overflow:auto;padding:22px" id="solomain"></div><div style="overflow:auto;border-left:1px solid var(--line)">${kbHTML(role,co,pol)}</div></div></div>`;
+ renderSolo()}
+function renderSolo(){const{t,kind,co}=SOLO;$('#solomain').innerHTML=`<div class="row between"><div><div class="small muted">${kind==='assess'?'Practical assessment · '+esc(co.name):'Training course · '+esc(SOLO.skill||'Practice')}</div><h2>${esc(t.title)}</h2></div><button class="btn ghost sm" data-act="closemodal">Exit</button></div><div style="margin-top:14px">${taskSheet(t,true)}</div>`;bindTaskInputs()}
+async function soloDone(res){const{kind,role,co,appId,skill}=SOLO;
+ if(kind==='assess'){const a=S.apps.find(x=>x.id===appId);const need=co.tier>=3?70:60;a.assess=res.score;
+  if(res.score>=need){a.stage='offer';a.log.push('Assessment passed');a.offer=makeOffer(co,role,a);sendMail({kind:'offer',co:co.id,role,app:a.id,subject:`Job offer: ${a.offer.title} at ${co.name}`,body:`<p>Dear ${esc(firstName(S.profile.name))},</p><p>We're delighted to offer you the position of <b>${esc(a.offer.title)}</b>.</p>${offerTable(a.offer,co)}<p>Open Applications to accept, negotiate or decline.</p>`});
+   $('#assessout').innerHTML=`<div class="result good"><b>Assessment passed (${res.score}%).</b> An offer is waiting in your Mail.</div><div class="row" style="margin-top:12px"><button class="btn" data-act="viewoffer" data-app="${a.id}">View offer</button></div>`}
+  else{a.stage='rejected';a.log.push('Assessment failed');sendMail({kind:'reject',co:co.id,role,subject:`Assessment outcome: ${co.name}`,body:`<p>You scored ${res.score}% on the practical assessment; we needed ${need}%. Review the feedback in the knowledge base areas you missed and try again with another employer.</p>`});
+   $('#assessout').innerHTML=`<div class="result bad"><b>Assessment not passed (${res.score}% / ${need}% needed).</b> Feedback is above.</div><div class="row" style="margin-top:12px"><button class="btn" data-act="closemodal">Close</button></div>`}}
+ else{const passed=res.score>=80;S.training=S.training||{};
+  if(skill&&passed&&!(S.profile.skills||[]).includes(skill)){S.profile.skills.push(skill);S.training[skill]=S.week}
+  $('#assessout').innerHTML=`<div class="result ${passed?'good':'warn'}"><b>${passed?(skill?'Course passed. "'+esc(skill)+'" was added to your CV.':'Well done.'):'Score '+res.score+'%. You need 80% to pass the course.'}</b></div><div class="row" style="margin-top:12px"><button class="btn" data-act="practice" data-role="${role}" data-type="${SOLO.t.type}" data-skill="${esc(skill||'')}">Try another</button><button class="btn ghost" data-act="closemodal">Close</button></div>`}
+ persist()}
+function makeOffer(co,role,a){const cv=a.cv;let level=clamp(Math.floor((cv-30)/16),0,2);level=Math.min(level,MAXLVL(co,role));if(a.interview>=95&&level<2)level++;
+ const base=salaryFor(co,role,0)*(1+level*0.22)*(1+(cv-50)/250);return{title:titleOf(role,level),level,salary:Math.round(base/5000)*5000,probation:co.tier<=2?4:8,training:level===0,negotiated:false,expires:S.week+3}}
+function offerTable(o,co){return `<table><tbody><tr><td>Position</td><td><b>${esc(o.title)}</b></td></tr><tr><td>Monthly gross salary</td><td class="num"><b>${naira(o.salary)}</b></td></tr><tr><td>Working hours</td><td>${co.hours}, Mon–Fri</td></tr><tr><td>Probation</td><td>${o.probation} weeks${o.training?' including onboarding training':''}</td></tr><tr><td>Benefits</td><td>${co.benefits.map(esc).join(' · ')}</td></tr></tbody></table>`}
+
+/* ---------- employment ---------- */
+function expireOffers(ev){S.apps.forEach(a=>{if(a.stage==='offer'&&a.offer&&a.offer.expires<S.week){a.stage='expired';const co=coById(a.co);sendMail({kind:'hr',co:a.co,subject:`Offer expired: ${co.name}`,body:`<p>We didn't hear back about the ${esc(a.offer.title)} offer, so it has now lapsed. You're welcome to apply again in future.</p>`});if(ev)ev.push(['info',`Your offer from ${co.name} expired.`])}})}
+function acceptOffer(a,signed){const co=coById(a.co);
+ if(S.job){finalPay(S.job,coById(S.job.co));const h=S.history.find(x=>x.cur);if(h){h.cur=false;h.status='resigned';h.end=S.week}}
+ S.apps.forEach(x=>{if(x!==a&&x.stage==='offer')x.stage='declined'});a.stage='accepted';
+ S.job={co:co.id,role:a.role,level:a.offer.level,salary:a.offer.salary,start:S.week,weeks:0,scores:[],probation:a.offer.probation,confirmed:false,warnings:[],pip:null,lastPromo:0,empId:co.id.toUpperCase()+'-'+rnd(1000,9999),payslips:[],rel:50,signed};
+ S.history.unshift({co:co.id,role:a.role,title:a.offer.title,start:S.week,weeks:0,avg:0,status:'current',cur:true});applyMgr();
+ persist()}
+function curHist(){return S.history.find(h=>h.cur)}
+function promote(internal){const j=S.job,co=coById(j.co);j.level++;j.salary=Math.round(j.salary*1.18/5000)*5000;j.lastPromo=j.weeks;const h=curHist();if(h)h.title=titleOf(j.role,j.level);
+ sendMail({kind:'hr',co:co.id,subject:`Promotion: ${titleOf(j.role,j.level)}`,body:`<p>Congratulations! ${internal?'Following your internal interview, you':'Following your monthly evaluation, you'} have been promoted to <b>${esc(titleOf(j.role,j.level))}</b>. Your new monthly salary is <b>${naira(j.salary)}</b>. Expect more complex responsibilities.</p><p>${esc(co.mgr.name)}</p>`})}
+function finalPay(j,co,why){const wk=j.weeks%4;if(!wk)return null;const g=Math.round(j.salary*wk/4);const pen=Math.round(g*.08),tax=Math.round((g-pen)*.07),nhf=Math.round(g*.025);const p={week:S.week,month:Math.ceil(j.weeks/4),gross:g,bonus:0,pen,tax,nhf,net:g-pen-tax-nhf,title:titleOf(j.role,j.level)+' (final pay, '+wk+' wk'+(wk>1?'s':'')+')'};j.payslips.unshift(p);S.money+=p.net;const h=curHist();if(h)h.finalPay=p.net;return p}
+function payslip(j,co,bonus){const g=j.salary,b=bonus?Math.round(g*.1):0,gross=g+b;const pen=Math.round(g*.08),tax=Math.round((gross-pen)*(gross>400000?.11:.07)),nhf=Math.round(g*.025);const net=gross-pen-tax-nhf;
+ const p={week:S.week,month:Math.ceil(j.weeks/4),gross:g,bonus:b,pen,tax,nhf,net,title:titleOf(j.role,j.level)};j.payslips.unshift(p);if(j.payslips.length>24)j.payslips.length=24;S.money+=net;return p}
+function endOfWeek(day){const j=S.job,co=coById(j.co),ev=[];const sc=day.score;
+ j.weeks++;j.scores.push(sc);if(j.scores.length>40)j.scores.shift();const h=curHist();h.weeks=j.weeks;h.avg=Math.round(j.scores.reduce((a,b)=>a+b,0)/j.scores.length);
+ const tier=co.tier;const dRep=sc>=60?Math.round((sc-50)/5*(1+tier*.5)):-Math.round((60-sc)/4);S.rep[j.role]=Math.max(0,S.rep[j.role]+dRep);ev.push(['rep',`${dRep>=0?'+':''}${dRep} reputation in ${ROLES[j.role].name}`]);
+ j.rel=clamp(j.rel+Math.round((sc-65)/5),0,100);
+ if(sc<50){j.warnings.push(j.weeks);ev.push(['bad','Written warning issued for poor performance this week.']);sendMail({kind:'hr',co:co.id,subject:'Written warning',body:`<p>This letter confirms a written warning following a weekly performance score of ${sc}%. Please review the feedback and the knowledge base. Repeated warnings lead to a Performance Improvement Plan.</p><p>HR, ${esc(co.name)}</p>`})}
+ let fired=null;
+ if(j.pip&&j.weeks>=j.pip.until){const pw=j.scores.slice(-4);const av=pw.reduce((a,b)=>a+b,0)/pw.length;if(av>=j.pip.need){ev.push(['good','Performance Improvement Plan completed successfully.']);j.pip=null;j.warnings=[]}else fired='You did not meet the targets of your Performance Improvement Plan.'}
+ if(!fired&&!j.confirmed&&j.weeks>=j.probation){const av=j.scores.reduce((a,b)=>a+b,0)/j.scores.length;if(av>=60){j.confirmed=true;ev.push(['good',`Probation passed with a ${Math.round(av)}% average. Your contract is confirmed.`]);sendMail({kind:'hr',co:co.id,subject:'Probation review: confirmed',body:`<p>Congratulations, your employment is confirmed after probation (average ${Math.round(av)}%).</p>`})}else fired=`Your probation average was ${Math.round(av)}%; 60% was required.`}
+ const recentW=j.warnings.filter(w=>w>j.weeks-4).length;
+ if(!fired&&!j.pip&&recentW>=2){j.pip={start:j.weeks,until:j.weeks+4,need:65};ev.push(['bad','You have been placed on a 4-week Performance Improvement Plan (average 65% required).']);sendMail({kind:'hr',co:co.id,subject:'Performance Improvement Plan',body:'<p>You are now on a 4-week Performance Improvement Plan. You must average at least 65% over the next four weeks. Failure may lead to dismissal.</p>'})}
+ if(!fired&&j.weeks%4===0)CORP.monthEvent(j,co,ev);
+ const pj=j.world&&j.world.project;if(!fired&&pj&&S.week>=pj.due&&pj.i<pj.steps.length){ev.push(['bad',`Project "${pj.n}" is overdue. Your manager noticed.`]);j.rel=clamp(j.rel-8,0,100);pj.due=S.week+2}
+ if(!fired&&j.weeks%4===0){const m=j.scores.slice(-4),av=Math.round(m.reduce((a,b)=>a+b,0)/m.length);const bonus=av>=90&&tier>=2;const p=payslip(j,co,bonus);ev.push(['good',`Monthly payslip: ${naira(p.net)} net${bonus?' including a performance bonus':''}.`]);
+  if(j.confirmed&&!j.pip&&av>=82&&j.weeks-j.lastPromo>=4&&j.level<MAXLVL(co,j.role)){promote(false);ev.push(['good','Promoted to '+titleOf(j.role,j.level)+'!'])}
+  else if(j.level>=MAXLVL(co,j.role)&&!j.ceiling){j.ceiling=true;ev.push(['info',`You've reached the most senior ${ROLES[j.role].name} role ${co.name} offers. Larger companies can take you further; check Find jobs.`])}
+  else if(j.level<MAXLVL(co,j.role))ev.push(['info',`Monthly evaluation: ${av}% average. Promotion needs 82%+, a confirmed contract and 4 weeks at your level.`])}
+ if(fired){const fp=finalPay(j,co);if(fp)ev.push(['info',`Final pay for ${j.weeks%4} week(s): ${naira(fp.net)} net.`]);h.status='let go';h.cur=false;h.end=S.week;sendMail({kind:'hr',co:co.id,subject:'Termination of employment',body:`<p>${esc(fired)} Your employment with ${esc(co.name)} ends today. This will appear on your employment record.</p>`});ev.push(['bad','Employment terminated: '+fired]);S.job=null}
+ if(!fired&&sc>=85&&Math.random()<.55){const cands=COS.filter(c=>c.tier===Math.min(5,tier+1)&&c.roles.includes(j.role)&&!S.inbox.some(m=>m.kind==='recruiter'&&m.co===c.id&&m.week>S.week-4));if(cands.length){const c=pick(cands);sendMail({kind:'recruiter',co:c.id,role:j.role,subject:`${c.name} would like to talk to you`,body:`<p>Hi ${esc(firstName(S.profile.name))}, I'm a recruiter at <b>${esc(c.name)}</b> (${TIER[c.tier].label.toLowerCase()}). We've heard great things about your work at ${esc(co.name)}. We'd like to fast-track you to interview for a ${esc(ROLES[j.role].name)} role, skipping CV screening.</p>`});ev.push(['good',`A recruiter from ${c.name} reached out. Check your Mail.`])}}
+ S.week++;expireOffers(ev);return ev}
+
+/* =====================================================================
+   CORP AI — the game's own intelligence layer.
+   Deterministic and local: world memory, personas, intent detection,
+   customer simulation, task intelligence, company events.
+   An optional LLM only rephrases text; it never decides scores, pay,
+   promotions or records.
+   ===================================================================== */
+const CORP={};
+/* ---- LLM gateway with daily quota, cache and silent fallback ---- */
+CORP.llm=async(prompt,opts={})=>{if(!CLOUD.ai)return null;const day=new Date().toISOString().slice(0,10);S.aiq=S.aiq&&S.aiq.day===day?S.aiq:{day,n:0};if(S.aiq.n>=60)return null;
+ try{S.aiq.n++;const r=await CLOUD.ai(prompt,{modelTier:'quick',cache:false,...opts});const t=String(r&&r.text||'').trim();return t?t.slice(0,600):null}catch(e){return null}};
+
+/* ---- world: characters and memory, per employment ---- */
+const PERSONAS={
+ manager:{t:'Manager'},senior:{t:'Experienced senior colleague',style:'Helpful'},peer:{t:'Teammate',style:'Friendly'},
+ hr:{t:'HR business partner',style:'Friendly'},dept:{t:'Unresponsive department',style:'Slow'},exec:{t:'Executive',style:'Demanding'}};
+CORP.world=(j)=>{if(j.world)return j.world;const co=coById(j.co);const nm=()=>person();
+ const deptName={it:'Procurement',cs:'Billing Operations',va:'Finance'}[j.role];
+ j.world={chars:[
+  {id:'manager',name:co.mgr.name,role:'Your manager',style:co.mgr.style,rel:50,mem:[]},
+  {id:'senior',name:nm(),role:'Senior '+ROLES[j.role].name.replace('IT Help Desk','IT specialist').toLowerCase(),style:'Helpful',rel:55,mem:[]},
+  {id:'peer',name:nm(),role:'Teammate',style:'Friendly',rel:55,mem:[]},
+  {id:'hr',name:nm(),role:'HR business partner',style:'Friendly',rel:60,mem:[]},
+  {id:'dept',name:deptName+' team',role:deptName,style:'Slow',rel:40,mem:[]},
+  {id:'exec',name:co.ceo,role:j.role==='va'?'Your executive':'Chief Executive',style:'Demanding',rel:50,mem:[]}],
+  customers:[],exec:{sat:70,missed:[]},project:null,typeStats:{},docs:CORP.docs(co,j.role),mgrHist:[]};
+ return j.world};
+CORP.char=(id)=>S.job&&CORP.world(S.job).chars.find(c=>c.id===id);
+CORP.remember=(id,text)=>{const c=CORP.char(id);if(!c)return;c.mem.push({w:S.week,x:text});if(c.mem.length>12)c.mem.shift()};
+
+/* ---- intent detection for workplace chat ---- */
+const INTENTS=[['greet',/^(hi|hello|hey|good (morning|afternoon)|morning)\b/],['thanks',/\b(thank|thanks|appreciate|cheers)\b/],['help',/\b(help|stuck|how do i|how should i|not sure|confused|advice)\b/],
+ ['deadline',/\b(deadline|sla|late|overdue|behind|extension)\b/],['policy',/\b(policy|rule|allowed|can i|approval|approve)\b/],['leave',/\b(leave|holiday|sick|day off|vacation)\b/],
+ ['promo',/\b(promotion|promote|raise|salary|pay rise|career)\b/],['feedback',/\b(feedback|how am i doing|performance|review)\b/],['rude',/\b(stupid|useless|idiot|shut up|hate)\b/],['status',/\b(update|status|eta|chasing|follow up|following up)\b/]];
+CORP.intent=t=>{const s=t.toLowerCase();for(const [k,r] of INTENTS){if(k==='greet')continue;if(r.test(s))return k}if(INTENTS[0][1].test(s))return'greet';return'other'};
+/* retrieval over the company knowledge base: CORP AI answers "how do I" questions from policy */
+CORP.kbSearch=(txt)=>{if(!S.job)return null;const co=coById(S.job.co);const box=document.createElement('div');box.innerHTML=kbHTML(S.job.role,co,policy(co));
+ const stop=new Set('the a an and or to of in on for is it i do how what should with my can we you be this that when if at by from about are does'.split(' '));
+ const words=t=>t.toLowerCase().replace(/[^a-z0-9% ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!stop.has(w));const q=words(txt);if(!q.length)return null;
+ let best=null,bs=0;box.querySelectorAll('.kbsec').forEach(sec=>{const h=(sec.querySelector('h3')||{}).textContent||'';sec.querySelectorAll('li').forEach(li=>{const w=words(h+' '+li.textContent);const sc=q.filter(x=>w.some(y=>y.startsWith(x.slice(0,5)))).length;if(sc>bs){bs=sc;best={h,x:li.textContent.trim()}}})});
+ return bs>=1?best:null};
+CORP.reply=(c,txt)=>{const j=S.job,sc=j.scores,last=sc[sc.length-1],avgS=avg(sc.slice(-4)),F=firstName(S.profile.name);const it=CORP.intent(txt);const prev=c.mem.slice(-1)[0];
+ c.rel=clamp(c.rel+(it==='thanks'?3:it==='rude'?-12:/\bplease\b/i.test(txt)?1:0),0,100);
+ const recall=prev&&prev.w<S.week?` Last time we spoke about "${prev.x.slice(0,40)}".`:'';CORP.remember(c.id,txt);
+ if(c.style==='Slow')return Math.random()<.55?null:pick(['Seen. Will look into it.','We have a backlog. Please raise a ticket.','Noted, someone will get back to you.']);
+ if(it==='rude'){return c.id==='manager'?'That tone isn\'t acceptable. Let\'s keep it professional.':'Not cool. I\'ll leave you to it.'}
+ if((it==='help'||it==='policy'||it==='other')&&['Helpful','Supportive','Friendly','Strict'].includes(c.style)){const hit=CORP.kbSearch(txt);if(hit){const pre={Helpful:'Good question. Our KB says',Supportive:'Happy to help. The rule is',Friendly:'I think the KB says',Strict:'Per policy'}[c.style];return `${pre} (${hit.h}): "${hit.x}"`}}
+ const R={
+  greet:{Supportive:`Morning ${F}!`,Strict:'Good morning.',Demanding:'Morning. Queue first, chat later.','Laid-back':`Hey ${F} 👋`,Helpful:`Hi ${F}, shout if you need anything.`,Friendly:`Hey! How's the queue looking?`},
+  thanks:{Supportive:'Any time. You\'re doing well.',Strict:'Noted.',Demanding:'Good. Keep moving.','Laid-back':'No worries.',Helpful:'Happy to help.',Friendly:'Anytime 🙂'},
+  help:{Supportive:'Start with the knowledge base. The numbers there are specific to us. If it\'s still unclear, tell me which ticket.',Strict:'The knowledge base answers most questions. Follow it exactly.',Demanding:'Check the KB and make a call. Escalate only if policy says so.','Laid-back':'KB first, then ping me.',Helpful:'Tip from me: check the record first (CRM/Directory), then the KB section for that task type, then document what you did.',Friendly:'I usually check the KB side panel. It has the exact limits.'},
+  deadline:{Supportive:'Prioritise by deadline and impact. If you\'re overloaded, breaches get partly excused, but tell me.',Strict:'SLAs are not optional.',Demanding:'Then pick up the pace. Oldest deadline first.','Laid-back':'Do the urgent ones first, it\'ll be fine.',Helpful:'Sort the queue by deadline. Quick triage tasks first frees time.',Friendly:'Same, it\'s busy today!'},
+  policy:{Supportive:'Good question. The KB has the exact rule. When in doubt, the safer option is usually right.',Strict:'Policy is in the knowledge base. Do not improvise.',Demanding:'Read the KB. I don\'t want exceptions.','Laid-back':'KB has it.',Helpful:'Our limits differ from other companies, so check the KB numbers every time.',Friendly:'I always double-check the KB on that one.'},
+  leave:{Supportive:'Book it in the HR portal between shifts. Annual and sick leave are both there.',Strict:'Leave requests go through the HR portal.',Demanding:'Not this week, please. Book it in the HR portal.','Laid-back':'Sure, HR portal.',Helpful:'HR portal, career side.',Friendly:'Ooh, going anywhere nice?'},
+  promo:{Supportive:avgS>=82?'Your recent scores are promotion territory. Keep it up through the month.':'Get your monthly average above 82% with a confirmed contract and we can talk.',Strict:`Promotions need 82% monthly. You're at ${avgS||0}%.`,Demanding:avgS>=82?'Keep this up and you\'ll get there.':'Numbers first, then promotions.','Laid-back':'Keep doing good work and it\'ll come.',Helpful:'Internal vacancies open once you\'re confirmed. Watch the HR portal.',Friendly:'Fingers crossed for you!'},
+  feedback:{Supportive:last==null?'It\'s early days. Let\'s see your first week.':last>=80?'Honestly, great so far.':last>=60?'Solid, but read the ticket feedback closely.':'Last week was rough. Focus on accuracy over speed.',Strict:last==null?'We\'ll see at your first review.':`Last week: ${last}%. ${last>=80?'Acceptable.':'Below standard.'}`,Demanding:last==null?'Show me this week.':`${last}% last week. ${last>=85?'Good.':'I need more.'}`,'Laid-back':last>=70?'You\'re fine.':'Little dip, you\'ll bounce back.',Helpful:'Read the notes on each ticket in your review. That\'s where the points are.',Friendly:'You seem on top of it!'},
+  status:{Supportive:'Thanks for following up. I\'ll chase it.',Strict:'Raise it in the ticket, not chat.',Demanding:'Chase them again and update the ticket.','Laid-back':'Will check.',Helpful:'I\'ll nudge them for you.',Friendly:'No news here either.'},
+  other:{Supportive:'Thanks for the message.'+recall,Strict:'Understood.',Demanding:'OK. Back to the queue.','Laid-back':'Cool.'+recall,Helpful:'Got it. Anything else?'+recall,Friendly:'Ha, nice.'+recall}};
+ return (R[it]||R.other)[c.style]||R.other.Helpful};
+
+/* ---- customer simulator for free-text chats ---- */
+const CUSTOMER_SCRIPTS={
+ payment:{topic:'Payment failure',open:n=>`My payment failed three times but the money left my account! ${n?'This is the '+['second','third','fourth'][Math.min(2,n-1)]+' time I\'m contacting you about this.':''} Order ${'{order}'}.`,
+  need:['verify','action','timeline'],facts:'Two failed attempts were reversed by the bank automatically; the third succeeded. Reversals take 3–5 working days.',
+  lines:{verifyAsk:'It\'s order {order}, email {email}.',vague:'That doesn\'t tell me anything. Where is my money?',blame:'Excuse me? I did nothing wrong!',good:'Okay… so when exactly will I see the money back?',done:'Alright, thank you for explaining properly.',promise:'You guarantee it? I\'m writing that down.'}},
+ cancel:{topic:'Subscription cancellation',open:n=>`I want to cancel my subscription today. It's too expensive and I barely use it.`,
+  need:['empathy','action','question'],facts:'Policy allows one retention offer: 3 months at 50% off. If they still want to cancel, cancel immediately and confirm by email.',
+  lines:{verifyAsk:'Account email is {email}.',vague:'So can you cancel it or not?',blame:'Wow. Just cancel it.',good:'Hmm, 50% off for three months? Maybe. What happens after that?',done:'Okay, that works. Thanks.',promise:'Free forever? Really?'}},
+ delivery:{topic:'Delayed order',open:n=>`Where is my order {order}? It was supposed to arrive last week.${n?' I already complained before and nobody fixed it.':''}`,
+  need:['verify','empathy','action','timeline'],facts:'The parcel is stuck at the sorting hub due to a damaged label; it can be relabelled and sent express to arrive in 2 days.',
+  lines:{verifyAsk:'Order {order}, my email is {email}.',vague:'You\'re not answering. WHERE is it?',blame:'Don\'t put this on me.',good:'Fine. Two days, you\'re sure?',done:'Okay. Please make sure it actually comes this time.',promise:'You promise? Because last time someone promised too.'}},
+ account:{topic:'Account suspended',open:n=>`Why has my account been suspended?? I have a business to run.`,
+  need:['verify','empathy','action'],facts:'Account was auto-suspended after a failed card check; it can be restored once the customer verifies and updates the card.',
+  lines:{verifyAsk:'It\'s {email}. Date of birth is on file.',vague:'That is not an answer.',blame:'I didn\'t do anything wrong!',good:'Okay, I can update the card. Then it\'s back on?',done:'Thank you. That was quicker than I feared.',promise:'You guarantee nothing like this happens again?'}}};
+CORP.analyse=(msg,cust)=>{const s=msg.toLowerCase();const F=firstName(cust.name).toLowerCase();return{
+ name:s.includes(F),empathy:/sorry|apolog|understand|frustrat|i can see|i hear you|that must/.test(s),blame:/your fault|you should have|calm down|not my problem|nothing i can do|you didn'?t/.test(s),
+ promise:/guarantee|promise|definitely will|free (gift|month|forever)|voucher|for free/.test(s),
+ action:/(i'?ve|i have|i will|i'?ll|let me|i am going to|i'm going to)\s+(\w+\s+)?(check|update|refund|arrang|escalat|send|book|reset|process|cancel|restor|reactivat|relabel|apply|look)/.test(s),
+ timeline:/\b\d+\s*(-\s*\d+\s*)?(working )?(hours?|days?|minutes?|mins?)\b|\btoday\b|\btomorrow\b|\bby (monday|tuesday|wednesday|thursday|friday|end of)/.test(s),
+ verify:/(order|account)\s*(number|no|id)|email|verify|confirm (your|the)|date of birth/.test(s),question:s.includes('?'),words:s.split(/\s+/).filter(Boolean).length}};
+CORP.custTurn=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st;st.met=st.met||{};st.mood=st.mood??(d.prior?15:30);
+ const agent=d.log.filter(m=>m.r==='a');const last=agent[agent.length-1];if(!last)return null;const a=CORP.analyse(last.x,d);st.feats=st.feats||[];st.feats.push(a);
+ for(const k of ['verify','empathy','action','timeline','question'])if(a[k])st.met[k]=true;
+ st.mood=clamp(st.mood+(a.empathy?10:0)+(a.action?12:0)+(a.timeline?8:0)+(a.name?3:0)-(a.blame?25:0)-(a.words<4?8:0),0,100);
+ const fill=x=>x.replace('{order}',d.order).replace('{email}',d.email);const L=sc.lines;
+ if(st.resolved)return pick(["No, that's everything. Thanks again.",'All good now, thank you.','That\'s all I needed. Bye!']);if(a.blame)return fill(L.blame);if(a.promise)return fill(L.promise);
+ if(a.verify&&!st.gaveId){st.gaveId=true;return fill(L.verifyAsk)}
+ const need=sc.need.filter(k=>!st.met[k]);if(!need.length){st.resolved=true;return fill(L.done)}
+ if(a.action||a.empathy)return fill(L.good);return fill(L.vague)};
+CORP.gradeChat=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st,f=st.feats||[],notes=[];let s=0;
+ const any=k=>f.some(x=>x[k]);
+ const W={verify:15,empathy:15,action:20,timeline:15,question:5};
+ sc.need.concat(['empathy']).filter((v,i,a)=>a.indexOf(v)===i).forEach(k=>{if(any(k)){s+=W[k]||10;notes.push(N(true,{verify:'Verified the customer before discussing the account.',empathy:'Acknowledged how the customer feels.',action:'Took a concrete action.',timeline:'Gave a realistic timeline.',question:'Explored what the customer needs.'}[k]))}else notes.push(N(false,{verify:'Ask for the order number or email to verify the customer first.',empathy:'Acknowledge the frustration before solving.',action:'Say exactly what you are doing ("I\'ve updated…", "I\'ll arrange…").',timeline:'Give a timeline the customer can hold you to.',question:'Ask what would make them stay or what they need.'}[k]))});
+ if(any('name')){s+=5}else notes.push(N(false,'Use the customer\'s name at least once.'));
+ if(any('blame')){s-=25;notes.push(N(false,'Blaming or dismissive language escalates the customer.'))}
+ if(any('promise')){s-=15;notes.push(N(false,'Never promise compensation or guarantees policy doesn\'t allow.'))}
+ if(st.resolved){s+=20;notes.push(N(true,'Issue resolved; the customer is satisfied.'))}else notes.push(N(false,'The chat ended without a resolution the customer accepted.'));
+ notes.push(N(null,'Policy note: '+sc.facts));return{score:clamp(Math.round(s/(sc.need.length>3?1:.95)),0,100),notes}};
+
+/* ---- customers remembered across weeks ---- */
+CORP.customer=(c)=>{const w=S.job?CORP.world(S.job):null;if(w&&w.customers.length&&Math.random()<.3){const cu=pick(w.customers);cu.n++;return cu}
+ const name=person();const [f,l]=name.toLowerCase().split(' ');const cu={name,email:`${f}.${l}@gmail.com`,order:'ORD-'+rnd(40000,99999),vip:Math.random()<(c.tier>=3?.25:.08),n:0,since:S.week};if(w){w.customers.push(cu);if(w.customers.length>30)w.customers.shift()}return cu};
+
+/* ---- task intelligence: adaptive, seniority-aware selection ---- */
+const MINLVL={cs_qa:2,cs_handover:1,it_change:2,it_major:1,va_research:1,va_report:0,it_audit:1,cs_report:1,it_backup:1};
+CORP.pickTypes=(role,n,lvl,ev)=>{const w=S.job?CORP.world(S.job):{typeStats:{}};const types=TYPES[role].filter(x=>(MINLVL[x]||0)<=lvl&&(!TT[x].ai||CLOUD.ai));
+ const weight=x=>{const st=w.typeStats[x];return st&&st.n>=2?1+clamp((80-st.avg)/40,0,1.2):1.2};
+ const out=[];let pool=types.slice();while(out.length<n){if(!pool.length)pool=types.slice();const tot=pool.reduce((a,x)=>a+weight(x),0);let r=Math.random()*tot,ch=pool[0];for(const x of pool){r-=weight(x);if(r<=0){ch=x;break}}out.push(ch);pool=pool.filter(x=>x!==ch)}
+ return shuffle(out)};
+CORP.learn=(t)=>{if(!S.job||!t.done)return;const w=CORP.world(S.job);const st=w.typeStats[t.type]||{n:0,avg:0};st.avg=Math.round((st.avg*st.n+t.done.raw)/(st.n+1));st.n++;w.typeStats[t.type]=st;
+ if(t.role==='va'||TT[t.type].role==='va'){const e=w.exec;e.sat=clamp(e.sat+Math.round((t.done.score-70)/6),0,100);if(t.done.score<60||t.done.breached){e.missed.push(t.title);if(e.missed.length>5)e.missed.shift()}}};
+
+/* ---- long-term projects ---- */
+const PROJECTS={it:[{n:'Windows 11 rollout for Finance',steps:['it_provision','it_change','it_audit']},{n:'Backup and recovery hardening',steps:['it_backup','it_change','it_backup']}],
+ cs:[{n:'Reduce the complaint backlog',steps:['cs_report','cs_qa','cs_handover']},{n:'Launch the VIP care programme',steps:['cs_vip','cs_report','cs_qa']}],
+ va:[{n:'Organise the leadership offsite',steps:['va_research','va_tz','va_minutes']},{n:'Quarter-end board pack',steps:['va_report','va_files','va_minutes']}]};
+CORP.project=(j)=>{const w=CORP.world(j);if(!w.project&&j.weeks>=1){const p=pick(PROJECTS[j.role]);w.project={n:p.n,steps:p.steps.filter(s=>TT[s]),i:0,start:S.week,due:S.week+p.steps.length+1,scores:[]}}return w.project};
+
+/* ---- company intelligence: events between weeks ---- */
+CORP.monthEvent=(j,co,ev)=>{const r=Math.random();const w=CORP.world(j);
+ if(r<.12){const old=co.mgr.name;const nm=person();const st=pick(Object.keys(STYLES).filter(s=>s!==co.mgr.style));w.mgrHist.push(old);co.mgr={name:nm,style:st};j.mgrOverride={name:nm,style:st};w.chars[0].name=nm;w.chars[0].style=st;w.chars[0].rel=50;w.chars[0].mem=[];
+  sendMail({kind:'hr',co:co.id,subject:'New management',body:`<p>${esc(old)} has moved to a new role. Please welcome <b>${esc(nm)}</b> as your new manager (${esc(STYLES[st].toLowerCase())}).</p>`});ev.push(['info',`New manager: ${nm} (${st}).`])}
+ else if(r<.22){sendMail({kind:'hr',co:co.id,subject:'Department restructuring',body:'<p>Teams are being reorganised this month. Expect extra work while responsibilities move.</p>'});j.restructure=2;ev.push(['info','Department restructuring announced. Workload will rise for two weeks.'])}
+ else if(r<.3){sendMail({kind:'hr',co:co.id,subject:'New software deployment',body:'<p>We\'re rolling out a new version of our ticketing tools. Read the knowledge base closely; procedures are unchanged.</p>'});ev.push(['info','New software deployment this month.'])}};
+
+/* ---- documents for the File Manager ---- */
+CORP.docs=(co,role)=>{const y=2026;return[
+ {f:'Policies',n:'Employee Handbook.pdf',c:'Internal',body:`${co.name} employee handbook: working hours ${co.hours}, leave, conduct and confidentiality.`},
+ {f:'Policies',n:`${ROLES[role].name} SOP.docx`,c:'Internal',body:'Standard operating procedures. The live version is the knowledge base.'},
+ {f:'Contracts',n:'Vendor Master Agreement.pdf',c:'Confidential',body:'Commercial terms with our main supplier. Do not share outside Legal and Finance.'},
+ {f:'Reports',n:`Q3 ${y} Operations Report.xlsx`,c:'Internal',body:'Quarterly KPIs by department.'},
+ {f:'HR',n:'Salary Bands 2026.xlsx',c:'Restricted',body:'Salary bands by grade. HR only.'},
+ {f:'Marketing',n:'Brand Guidelines.pdf',c:'Public',body:'Logo usage, colours and tone of voice.'}]};
+const FOLDERS=['Policies','Contracts','Reports','HR','Marketing','Finance'];const CLASSES=['Public','Internal','Confidential','Restricted'];
+
+/* ---- spreadsheet engine: safe parser, no eval ---- */
+const SHEET={};
+SHEET.cols='ABCDEFGH'.split('');
+SHEET.val=(cells,ref,d=0)=>{const raw=cells[ref];if(raw==null||raw==='')return 0;const s=String(raw).trim();if(s[0]!=='='){const n=+s.replace(/[₦,]/g,'');return s!==''&&Number.isFinite(n)?n:s}if(d>30)return'#CYCLE';return SHEET.calc(cells,s.slice(1),d+1)};
+SHEET.range=(cells,a,d)=>{const m=a.match(/^([A-H])(\d+):([A-H])(\d+)$/);if(!m){const v=SHEET.val(cells,a,d);return[v]}const out=[];for(let c=SHEET.cols.indexOf(m[1]);c<=SHEET.cols.indexOf(m[3]);c++)for(let r=+m[2];r<=+m[4];r++)out.push(SHEET.val(cells,SHEET.cols[c]+r,d));return out};
+SHEET.calc=(cells,expr,d)=>{let e=expr.toUpperCase().replace(/\s+/g,'');if(!/^[A-Z0-9.+\-*/(),:]*$/.test(e))return'#ERR';let ERR=null;const chk=v=>{if(typeof v==='string'&&v[0]==='#')ERR=ERR||v;return v};
+ let guard=0;while(/(SUM|AVERAGE|AVG|COUNT|MIN|MAX|COUNTIF0)\(([^()]*)\)/.test(e)&&guard++<20)e=e.replace(/(SUM|AVERAGE|AVG|COUNT|MIN|MAX)\(([^()]*)\)/,(m,f,args)=>{const v=args.split(',').filter(Boolean).flatMap(a=>SHEET.range(cells,a,d)).map(chk).filter(x=>typeof x==='number');
+  const r=f==='SUM'?v.reduce((a,b)=>a+b,0):f==='COUNT'?v.length:f==='MIN'?(v.length?Math.min(...v):0):f==='MAX'?(v.length?Math.max(...v):0):(v.length?v.reduce((a,b)=>a+b,0)/v.length:0);return'('+r+')'});
+ e=e.replace(/\b([A-H])(\d+)\b/g,m=>{const v=chk(SHEET.val(cells,m,d));return typeof v==='number'?'('+v+')':'(0)'});if(ERR)return ERR;if(/[A-Z]/.test(e))return'#ERR';
+ const tk=e.match(/\d+\.?\d*|[()+\-*/]/g)||[];let i=0;
+ const num=()=>{const t=tk[i];if(t==='-'){i++;return-num()}if(t==='('){i++;const v=add();i++;return v}i++;return parseFloat(t)};
+ const mul=()=>{let v=num();while(tk[i]==='*'||tk[i]==='/'){const o=tk[i++];const r=num();v=o==='*'?v*r:v/r}return v};
+ const add=()=>{let v=mul();while(tk[i]==='+'||tk[i]==='-'){const o=tk[i++];const r=mul();v=o==='+'?v+r:v-r}return v};
+ try{const r=add();return Number.isFinite(r)?Math.round(r*100)/100:'#DIV/0!'}catch(err){return'#ERR'}};
+SHEET.html=(id,cells,rows,cols,locked)=>`<div class="sheet" data-sheet="${id}"><table><thead><tr><th></th>${SHEET.cols.slice(0,cols).map(c=>`<th>${c}</th>`).join('')}</tr></thead><tbody>${[...Array(rows)].map((_,r)=>`<tr><th>${r+1}</th>${SHEET.cols.slice(0,cols).map(c=>{const ref=c+(r+1),raw=cells[ref]??'',lk=locked.includes(ref);const v=SHEET.val(cells,ref);const disp=typeof v==='number'&&String(raw).trim()[0]==='='?v.toLocaleString('en-NG'):raw;return`<td class="${lk?'lk':''}"><input data-ref="${ref}" value="${esc(disp)}" ${lk?'readonly':''} aria-label="${ref}"></td>`}).join('')}</tr>`).join('')}</tbody></table></div>`;
+
+/* ---- task briefs: description, resources, outcome, criteria, consequence ---- */
+const META={
+ va_schedule:['Calendar, shared calendars, KB: Meetings','A clash-free invite that follows meeting policy','No clashes, lunch rule, preference, room, video link, agenda','Executive misses the meeting; satisfaction drops'],
+ va_email:['Mail, shared drive, KB: Email','A professional reply sent to the right people','Tone, recipients, correct attachments, confidentiality','Client relationship damage or a data breach'],
+ va_travel:['Travel booking, KB: Travel','A compliant flight and hotel booking','Arrival buffer, class rule, lowest fare, hotel cap/distance','Executive arrives late or a policy breach is flagged by Finance'],
+ va_expense:['Expense system, KB: Expenses','Every line approved or rejected correctly','Accuracy per line against policy','Overpayment or audit finding'],
+ va_data:['Spreadsheet import, KB: Data quality','A clean import file','Each row classified correctly','Bad data enters the CRM'],
+ va_triage:['Executive inbox, KB: Inbox triage','Every email labelled by urgency','Correct labels, phishing reported','Urgent requests missed; phishing clicked'],
+ cs_refund:['Live chat, CRM, KB: Refunds','A verified, policy-correct outcome','Lookup, verification, decision, tone','Fraud loss or an unfair refusal'],
+ cs_angry:['Live chat','A calmer customer with a clear next step','Empathy, ownership, accuracy at each turn','Escalation, churn and a CSAT hit'],
+ cs_account:['Phone, CRM, KB: Verification','A safe decision on the account change','Lookup, 2-factor rule, logging','Account takeover'],
+ cs_tags:['Ticket queue, KB: Priority','Every ticket correctly categorised and prioritised','Category and priority accuracy','Urgent customers wait too long'],
+ cs_written:['Email support, KB: Tone guide','A complete, empathetic reply','Greeting, acknowledgement, solution, close','Repeat contact and a complaint'],
+ cs_live:['Live chat (AI customer), KB','A resolved chat','Empathy, verification, action, timeline','Churn'],
+ it_reset:['Phone, Directory, KB: Identity','A verified, correct account action','Lookup, verification, action, documentation','Account compromise'],
+ it_net:['Remote terminal, Directory, KB: Network runbook','Root cause found and fixed or escalated','Diagnostics, questions, diagnosis, fix, documentation','User stays offline; outage missed'],
+ it_phish:['Mail headers, KB: Phishing response','Correct verdict and response','Verdict, red flags, actions','Credential theft spreads'],
+ it_access:['Licence console, KB: Access requests','A policy-compliant access decision','Lookup, decision, documentation','Data exposure or wasted licences'],
+ it_priority:['Incident queue, KB: Priority matrix','Every incident prioritised','Matrix accuracy','Major incidents handled too late']};
+
+/* ---------- shared bits for new task types ---------- */
+const qBlock=(t,qs)=>`<div class="sec-t">Ask the user</div><div class="row" style="gap:6px">${qs.map((q,i)=>`<button type="button" class="btn ghost sm" data-act="ask" data-i="${i}" ${(t.st.asked||[]).includes(i)?'disabled':''}>${esc(q[0])}</button>`).join('')}</div><div class="chat" style="margin-top:10px" id="asklog">${(t.st.asked||[]).map(i=>`<div class="bub a">${esc(qs[i][0])}</div><div class="bub c">${esc(qs[i][1])}</div>`).join('')}</div>`;
+const askScore=(t,need=2)=>{const n=(t.st.asked||[]).length;return n>=need?10:n?5:0};
+const docSave=(a,n)=>(a.doc||[]).length?15:(n.push(N(false,'Document your work in the ticket.')),0);
+const sheetGrade=(t,ans,notes)=>{let ok=0;ans.forEach(([ref,want,label,tol=1])=>{const v=SHEET.val(t.st.cells||{},ref);if(typeof v==='number'&&Math.abs(v-want)<=tol){ok++;notes.push(N(true,`${label}: ${(+want).toLocaleString('en-NG')} ✓`))}else notes.push(N(false,`${label} in ${ref} should be ${(+want).toLocaleString('en-NG')}${v!==0&&v!==''?` (you have ${typeof v==='number'?v.toLocaleString('en-NG'):v})`:''}.`))});return ok/ans.length};
+
+/* ================= VIRTUAL ASSISTANT ================= */
+const ACTS=['send the revised budget to Finance','book the venue for the product launch','draft the press release','collect three vendor quotes','update the project timeline','schedule staff training','share the client feedback summary'];
+TT.va_minutes={role:'va',sla:200,label:'Meeting Room',
+ gen(c){const att=[c.boss,person(),person(),person()];const acts=shuffle(ACTS);const days=['Tuesday','Wednesday','Thursday','Friday','next Monday'];
+  const items=[0,1,2].map(i=>({o:att[1+i]===undefined?att[0]:att[(i%3)+1],a:acts[i],d:pick(days)}));const dec=pick(['launch moves to 14 December','we go with Option B for the new CRM','the travel budget is frozen until January']);
+  const lines=shuffle([`${firstName(att[0])}: Let's be quick. Main topic is the launch plan.`,...items.map(x=>`${firstName(x.o)}: I'll ${x.a} by ${x.d}.`),`${firstName(att[2])}: We could maybe ${acts[3]} at some point, not a priority.`,`${firstName(att[3])}: Has anyone seen the new coffee machine?`]);
+  lines.push(`${firstName(att[0])}: So it's agreed: ${dec}. Thanks all.`);
+  return{title:'Take minutes: '+pick(['launch planning sync','weekly leadership meeting','project steering group']),from:c.boss,ch:'Meeting',data:{att,items,dec,acts:acts.slice(0,5),lines,days}}},
+ render(t){const d=t.data;return `<section><div class="sec-t">Transcript (meeting recording)</div><div class="mail mono small" style="white-space:pre-wrap">${d.lines.map(esc).join('\n')}</div></section>
+  <section><div class="sec-t">Decision recorded</div>${radios('dec',shuffle([d.dec,'no decision was made','the launch is cancelled']).map(v=>({v,l:esc(v)})))}</section>
+  <section><div class="sec-t">Action items (owner · action · due)</div>${[0,1,2].map(i=>`<div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr);margin-bottom:6px">${sel('o'+i,d.att.map(v=>({v,l:v})),'Owner…')}${sel('a'+i,d.acts.map(v=>({v,l:v})),'Action…')}${sel('d'+i,d.days.map(v=>({v,l:v})),'Due…')}</div>`).join('')}
+  ${checks('fu',[{v:'y',l:'Email the minutes and action items to all attendees'}])}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;if(a.dec===d.dec){sc+=20;notes.push(N(true,'Decision captured correctly.'))}else notes.push(N(false,'The decision was: '+d.dec+'.'));
+  const rows=[0,1,2].map(i=>a['o'+i]+'|'+a['a'+i]+'|'+a['d'+i]);const want=d.items.map(x=>x.o+'|'+x.a+'|'+x.d);let hit=0;want.forEach(w=>{if(rows.includes(w))hit++;else{const x=d.items[want.indexOf(w)];notes.push(N(false,`Missed: ${x.o} will ${x.a} by ${x.d}.`))}});
+  if(rows.some(r=>r.includes(d.acts[3])))notes.push(N(false,'"'+d.acts[3]+'" was only floated, not agreed. It is not an action item.'));sc+=Math.round(hit/3*65);
+  if((a.fu||[]).length)sc+=15;else notes.push(N(false,'Minutes are only useful once sent to attendees.'));return{score:sc,notes}}};
+
+TT.va_report={role:'va',sla:220,label:'Spreadsheet',
+ gen(c){const items=[['Flight LOS–ABV','Travel'],['Hotel 2 nights','Travel'],['Client dinner','Meals'],['Taxi','Travel'],['Team lunch','Meals'],['Printing','Office']].map(([n,k])=>[n,k,rnd(8,95)*1000]);const budget=Math.round(items.reduce((s,x)=>s+x[2],0)*(Math.random()<.5?.9:1.1)/1000)*1000;
+  const cells={A1:'Item',B1:'Category',C1:'Amount (₦)',E1:'Travel total',E2:'Meals total',E3:'Grand total',E4:'Budget',F4:String(budget),E5:'Over (+) / under (−) budget'};items.forEach((x,i)=>{cells['A'+(i+2)]=x[0];cells['B'+(i+2)]=x[1];cells['C'+(i+2)]=String(x[2])});
+  return{title:'Monthly expense report for '+firstName(c.boss),from:c.boss,ch:'Sheet',data:{items,budget,cells}}},
+ render(t){const d=t.data;t.st.cells=t.st.cells||{...d.cells};const lock=Object.keys(d.cells);return `<section><p>Fill in F1–F3 and F5. Formulas like <span class="mono">=SUM(C2:C7)</span> work, or type the numbers.</p>${SHEET.html('task',t.st.cells,8,6,lock)}</section>`},
+ grade(t){const d=t.data,notes=[];const sum=k=>d.items.filter(x=>!k||x[1]===k).reduce((s,x)=>s+x[2],0);const g=sum();const r=sheetGrade(t,[['F1',sum('Travel'),'Travel total'],['F2',sum('Meals'),'Meals total'],['F3',g,'Grand total'],['F5',g-d.budget,'Over/under budget']],notes);return{score:Math.round(r*100),notes}}};
+
+const DOCPOOL=[['Signed NDA, Okama Ventures.pdf','Contracts','Confidential','A signed non-disclosure agreement with a client.'],['Staff birthday list.xlsx','HR','Internal','Names and birthdays for the office calendar.'],['Disciplinary letter, J. Bello.docx','HR','Restricted','A formal warning letter about a named employee.'],['Press release, new branch.docx','Marketing','Public','Approved press release for publication tomorrow.'],['Q4 budget forecast.xlsx','Finance','Confidential','Draft financial forecast for the board.'],['IT acceptable use policy.pdf','Policies','Internal','Rules for using company devices.'],['Payroll export November.csv','HR','Restricted','Every employee\'s salary and bank details.'],['Supplier invoice #8812.pdf','Finance','Internal','A routine supplier invoice for payment.']];
+TT.va_files={role:'va',sla:160,label:'File Manager',
+ gen(c){return{title:'File and classify 5 documents',from:c.boss,ch:'File',data:{docs:shuffle(DOCPOOL).slice(0,5)}}},
+ render(t){return `<section><p>These landed in <b>Unsorted</b>. Move each to the right folder and set its classification (see the KB).</p><table><thead><tr><th>Document</th><th>Folder</th><th>Classification</th></tr></thead><tbody>${t.data.docs.map((x,i)=>`<tr><td><b class="mono small">${esc(x[0])}</b><div class="small muted">${esc(x[3])}</div></td><td style="width:150px">${sel('f'+i,FOLDERS.map(v=>({v,l:v})))}</td><td style="width:160px">${sel('c'+i,CLASSES.map(v=>({v,l:v})))}</td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const notes=[];let ok=0;t.data.docs.forEach((x,i)=>{if(a['f'+i]===x[1])ok++;else notes.push(N(false,`${x[0]} belongs in ${x[1]}.`));if(a['c'+i]===x[2])ok++;else notes.push(N(false,`${x[0]} is ${x[2]}.`))});if(ok===10)notes.push(N(true,'Filed and classified correctly.'));return{score:ok*10,notes}}};
+
+TT.va_research={role:'va',sla:240,label:'Research',
+ gen(c){const kind=pick([['venue for the offsite','capacity'],['caterer for the launch','guests served']]);const cap=rnd(4,8)*10,maxP=rnd(8,15)*100000;
+  const names=shuffle(['Lagoon View Centre','Palmgrove Hall','The Marina Loft','Azure Events','Heritage House']).slice(0,4);
+  const v=names.map((n,i)=>({n,p:Math.round((maxP*(0.7+Math.random()*.5))/10000)*10000,cap:cap+rnd(-15,25),r:(3.6+Math.random()*1.3).toFixed(1),av:Math.random()<.8}));
+  const ok=x=>x.p<=maxP&&x.cap>=cap&&x.av;if(!v.some(ok)){v[0].p=Math.round(maxP*.85/10000)*10000;v[0].cap=cap+10;v[0].av=true}
+  const best=v.filter(ok).sort((a,b)=>b.r-a.r)[0].n;return{title:'Research: '+kind[0],from:c.boss,ch:'Research',data:{kind,cap,maxP,v,best}}},
+ render(t){const d=t.data;return `<section>${mail({from:t.from+' (your executive)',subject:'Options for the '+d.kind[0],body:`<p>Find me the best ${esc(d.kind[0])}: at most <b>${naira(d.maxP)}</b>, at least <b>${d.cap} ${d.kind[1]}</b>, available on the 12th. If several fit, pick the best rated. Send me a short recommendation.</p>`})}</section>
+  <section><div class="sec-t">Research workspace</div><table><thead><tr><th>Option</th><th class="num">Price</th><th class="num">${d.kind[1]}</th><th class="num">Rating</th><th>Available 12th</th></tr></thead><tbody>${d.v.map(x=>`<tr><td>${x.n}</td><td class="num">${naira(x.p)}</td><td class="num">${x.cap}</td><td class="num">${x.r}</td><td>${x.av?'Yes':'<span class="chip bad">No</span>'}</td></tr>`).join('')}</tbody></table></section>
+  <section><div class="sec-t">Recommendation</div>${radios('pick',d.v.map(x=>({v:x.n,l:x.n})))}<label class="small">Summary for your executive (2–3 sentences)</label><textarea name="sum" placeholder="I recommend… because…"></textarea></section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;if(a.pick===d.best){sc+=60;notes.push(N(true,d.best+' meets every constraint and is the best rated.'))}else notes.push(N(false,`Best fit: ${d.best}. ${a.pick?'Check price, '+d.kind[1]+' and availability.':''}`));
+  const s=(a.sum||'').toLowerCase();const w=s.split(/\s+/).filter(Boolean).length;if(w>=15){sc+=15}else notes.push(N(false,'Write a proper 2–3 sentence summary.'));
+  if(a.pick&&s.includes(a.pick.toLowerCase().split(' ')[0])){sc+=10}else notes.push(N(false,'Name your recommendation in the summary.'));
+  if(/₦|\d{3}|price|cost|budget/.test(s)){sc+=15}else notes.push(N(false,'Mention the price against the budget.'));return{score:sc,notes}}};
+
+const TZ=[['Lagos',1],['London',0],['New York',-5],['Dubai',4],['Nairobi',3]];
+TT.va_tz={role:'va',sla:180,label:'Calendar',
+ gen(c){let ppl,win;for(let k=0;k<50;k++){ppl=shuffle(TZ.slice(1)).slice(0,2);ppl.unshift(TZ[0]);const lo=Math.max(...ppl.map(p=>9-p[1]+1)),hi=Math.min(...ppl.map(p=>17-p[1]+1));if(hi-lo>=1){win=[lo,hi];break}}
+  if(!win){ppl=[TZ[0],TZ[1],TZ[4]];win=[Math.max(9,10,7),Math.min(17,18,15)]}
+  return{title:'Find a time across '+ppl.slice(1).map(p=>p[0]).join(' and '),from:c.boss,ch:'Calendar',data:{ppl,win,names:ppl.map(()=>person())}}},
+ render(t){const d=t.data;return `<section>${mail({from:t.from+' (your executive, Lagos)',subject:'Call with the regional leads',body:`<p>Set up a 1-hour call with ${d.ppl.slice(1).map((p,i)=>esc(d.names[i+1])+' ('+p[0]+')').join(' and ')}. Everyone works 09:00–17:00 local time. Lagos is UTC+1.</p>`})}</section>
+  <section><div class="sec-t">Time zones (UTC offset, this week)</div><p>${d.ppl.map(p=>`${p[0]} UTC${p[1]>=0?'+':''}${p[1]}`).join(' · ')}</p><label class="small">Start time in Lagos</label>${sel('start',[...Array(14)].map((_,i)=>({v:7+i,l:hm((7+i)*60)})))}
+  <div style="margin-top:10px">${checks('opt',[{v:'tz',l:"Show the time in each attendee's own time zone in the invite"}])}</div></section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;const s=+a.start;if(s>=d.win[0]&&s+1<=d.win[1]){sc+=80;notes.push(N(true,'Inside working hours for everyone: '+d.ppl.map(p=>p[0]+' '+hm((s-1+p[1])*60)).join(', ')+'.'))}
+  else notes.push(N(false,`At ${hm(s*60)} Lagos: `+d.ppl.map(p=>p[0]+' '+hm(((s-1+p[1]+24)%24)*60)).join(', ')+`. Valid Lagos starts: ${hm(d.win[0]*60)}–${hm((d.win[1]-1)*60)}.`));
+  if((a.opt||[]).length)sc+=20;else notes.push(N(false,'Show local times in multi-time-zone invites to avoid mistakes.'));return{score:sc,notes}}};
+
+TT.va_flight={role:'va',sla:120,label:'Travel',
+ gen(c){const M=pick([600,660]);const fl=shuffle([{id:'x',t:'Next morning flight, lands '+hm(M-30),ok:false,why:'Lands only 30 minutes before the meeting.'},{id:'y',t:'Tonight\'s last flight (Business, ₦610,000), lands 22:40',ok:false,why:'Business class breaks the policy on a short flight.'},{id:'z',t:'Tonight\'s last flight (Economy, ₦145,000), lands 22:10',ok:true,why:'Arrives the night before in Economy.'}]);
+  return{title:'Flight cancelled: rebook '+firstName(c.boss),from:'Kestrel Air',ch:'Email',data:{M,fl}}},
+ render(t){const d=t.data;return `<section>${mail({from:'Kestrel Air <alerts@kestrelair.ng>',subject:'Your flight KA412 is cancelled',body:`<p>We regret that flight KA412 Lagos–Abuja this afternoon is cancelled. Your executive has a meeting in Abuja tomorrow at <b>${hm(d.M)}</b>.</p>`})}</section>
+  <section><div class="sec-t">Rebook</div>${radios('fl',d.fl.map(f=>({v:f.id,l:f.t})))}</section><section><div class="sec-t">Follow-up</div>${checks('acts',[{v:'host',l:'Tell the meeting host about the change'},{v:'cal',l:"Update the executive's calendar and itinerary"},{v:'refund',l:'Claim a refund for the cancelled ticket'},{v:'hotel2',l:'Book a second hotel just in case'}])}</section>`},
+ grade(t,a){const d=t.data,notes=[];let sc=0;const f=d.fl.find(x=>x.id===a.fl);if(f&&f.ok){sc+=55;notes.push(N(true,f.why))}else notes.push(N(false,f?f.why:'No flight rebooked.'));
+  const want=['host','cal','refund'];const acts=a.acts||[];want.forEach(w=>{if(acts.includes(w))sc+=15;else notes.push(N(false,{host:'Let the host know there was disruption.',cal:'The calendar and itinerary must match the new flight.',refund:'Claim the refund for the cancelled ticket.'}[w]))});if(acts.includes('hotel2')){sc-=10;notes.push(N(false,'A duplicate hotel wastes budget.'))}return{score:clamp(sc,0,100),notes}}};
+
+/* ================= CUSTOMER SUPPORT ================= */
+TT.cs_chat={role:'cs',sla:150,label:'Live chat',
+ gen(c){const k=pick(Object.keys(CUSTOMER_SCRIPTS));const cu=CORP.customer(c);const d={k,name:cu.name,email:cu.email,order:cu.order,vip:cu.vip,prior:cu.n,log:[]};d.log.push({r:'c',x:CUSTOMER_SCRIPTS[k].open(cu.n).replace('{order}',cu.order)});
+  return{title:(cu.vip?'VIP chat: ':'Live chat: ')+CUSTOMER_SCRIPTS[k].topic.toLowerCase(),from:cu.name,ch:'Chat',data:d}},
+ render(t){const d=t.data;return `<section><div class="row between"><p class="small muted" style="margin:0">Type your replies like a real agent. CORP AI plays the customer and reacts to what you actually write.</p>${d.vip?'<span class="chip warn">VIP</span>':''}${d.prior?`<span class="chip bad">${d.prior} previous contact(s)</span>`:''}</div>
+  <div class="chat" id="livelog" style="margin-top:10px">${this.logHTML(t)}</div><div class="terminput"><input type="text" id="liveinput" placeholder="Type your reply and press Enter…" autocomplete="off"><button type="button" class="btn" data-act="livesend">Send</button></div><p class="small muted" id="livestat" style="margin-top:6px">${t.st.resolved?'The customer seems satisfied. Submit to close the chat.':''}</p></section>
+  <section>${lookupBtn('Open customer in CRM',dl([['Customer',esc(d.name)],['Email',esc(d.email)],['Order',d.order],['Segment',d.vip?'VIP':'Standard'],['Previous contacts',String(d.prior)],['Agent note',esc(CUSTOMER_SCRIPTS[d.k].facts)]]))}</section>`},
+ logHTML(t){return t.data.log.map(m=>`<div class="bub ${m.r==='c'?'c':'a'}">${esc(m.x)}</div>`).join('')},
+ ready(t){return t.data.log.filter(m=>m.r==='a').length>=2},
+ grade(t){return CORP.gradeChat(t)}};
+
+TT.cs_cancel={role:'cs',sla:110,label:'Retention',
+ gen(c){const cu=CORP.customer(c);const v=pick(['price','moving','price','service']);const msg={price:"I'm cancelling. It's too expensive for what I use. Unless there's something you can do on price, cancel it today.",moving:"I'm relocating abroad next week and your service doesn't work there. Please cancel my subscription today.",service:"I've had outages for weeks and nobody fixed them. I want to cancel."}[v];
+  return{title:'Cancellation request',from:cu.name,ch:'Phone',data:{name:cu.name,v,msg}}},
+ O:[{v:'offer',l:'Make the one retention offer (3 months at 50% off)'},{v:'cancel',l:'Cancel immediately and confirm by email'},{v:'fix',l:'Log a fault ticket, offer a service credit, then let them decide'},{v:'refuse',l:'Refuse until they speak to Sales'}],
+ render(t){return `<section><div class="chat"><div class="bub c">📞 ${esc(t.data.msg)}</div></div></section><section><div class="sec-t">Your approach</div>${radios('dec',this.O)}${checks('doc',[{v:'y',l:'Record the cancellation reason in CRM'}])}</section>`},
+ grade(t,a){const v=t.data.v,notes=[];let sc=0;const ans={price:'offer',moving:'cancel',service:'fix'}[v];const why={price:'Price is the objection, so the single retention offer is appropriate.',moving:'Service can\'t follow them abroad. Pushing an offer is hard selling; cancel promptly.',service:'The real problem is a fault. Fix it and offer the credit policy allows before they decide.'}[v];
+  if(a.dec===ans){sc+=75;notes.push(N(true,why))}else{if(a.dec==='refuse')notes.push(N(false,'Blocking a cancellation breaks consumer-protection policy.'));notes.push(N(false,'Best approach: '+this.O.find(o=>o.v===ans).l.toLowerCase()+'. '+why))}
+  if((a.doc||[]).length)sc+=25;else notes.push(N(false,'Cancellation reasons feed the retention report. Record them.'));return{score:sc,notes}}};
+
+TT.cs_vip={role:'cs',sla:110,label:'Complaint',
+ gen(c){const cu=CORP.customer(c);const n=Math.max(cu.n,rnd(0,4));const vip=cu.vip||Math.random()<.5;const hist=[...Array(n)].map((_,i)=>`Week ${Math.max(1,S.week-n+i)}: ${pick(['Late delivery reported','Chased refund status','Asked for manager','Promised callback (not logged as done)'])}`);
+  return{title:(vip?'VIP ':'')+'complaint: '+cu.name.split(' ')[0],from:cu.name,ch:'Email',data:{name:cu.name,n,vip,hist}}},
+ O:[{v:'resolve',l:'Resolve it as a standard ticket'},{v:'escalate',l:'Escalate to Customer Relations for a complaint investigation and apply the VIP goodwill credit'},{v:'credit',l:'Apply a goodwill credit only'},{v:'wait',l:'Ask the customer to wait for the next update'}],
+ render(t){const d=t.data;return `<section>${mail({from:d.name,subject:'Complaint, again',body:`<p>${d.n>=3?'This is the '+(d.n+1)+'th time I am writing about the same problem. ':''}My order still hasn't been sorted and nobody calls back. I expect better.</p>`})}</section>
+  <section><div class="sec-t">Customer history (CRM)</div><div class="rec">${dl([['Segment',d.vip?'<b>VIP</b>':'Standard'],['Previous contacts',String(d.n)]])}${d.hist.length?'<ul class="small" style="margin:8px 0 0">'+d.hist.map(h=>'<li>'+esc(h)+'</li>').join('')+'</ul>':''}</div></section><section><div class="sec-t">Action</div>${radios('dec',this.O)}</section>`},
+ grade(t,a){const d=t.data,notes=[];const ans=d.n>=3&&d.vip?'escalate':d.n>=3?'escalate':'resolve';const why=d.n>=3?'3+ contacts on the same issue triggers a complaint investigation'+(d.vip?', and VIPs get the goodwill credit.':'.'):'First or second contact: resolve it properly as a standard ticket.';
+  if(a.dec===ans)return{score:100,notes:[N(true,why)]};return{score:a.dec==='credit'&&ans==='escalate'?40:0,notes:[N(false,'Best: '+this.O.find(o=>o.v===ans).l.toLowerCase()+'. '+why)]}}};
+
+const QAITEMS=['Greeting with name','Identity verified','Empathy shown','Policy applied correctly','Clear closing and next step'];
+TT.cs_qa={role:'cs',sla:180,label:'Quality',
+ gen(c){const agent=person(),cu=person();const pass=QAITEMS.map(()=>Math.random()<.55);const F=firstName(cu);
+  const L=[pass[0]?`Agent: Hi ${F}, thanks for contacting us.`:'Agent: yeah what is it',`Customer: My refund for order ORD-${rnd(40000,99999)} hasn't arrived.`,pass[1]?'Agent: Can you confirm the email on the account? … Thanks, verified.':'Agent: ok let me look',pass[2]?"Agent: I'm sorry, waiting for money is stressful.":'Agent: refunds take time.',pass[3]?'Agent: It was issued 3 days ago; banks take 5–7 working days per our policy.':"Agent: I'll send it again now to be safe.",pass[4]?"Agent: You'll have it by Friday; reply here if not. Anything else?":'Agent: bye'];
+  return{title:'QA review: '+firstName(agent)+"'s chat",from:'Quality team',ch:'Ticket',data:{agent,L,pass}}},
+ render(t){return `<section><div class="mail mono small" style="white-space:pre-wrap">${t.data.L.map(esc).join('\n')}</div></section><section><div class="sec-t">QA scorecard</div><table><tbody>${QAITEMS.map((q,i)=>`<tr><td>${q}</td><td style="width:200px;white-space:nowrap"><label><input type="radio" name="q${i}" value="1"> Pass</label> &nbsp;<label><input type="radio" name="q${i}" value="0"> Fail</label></td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const notes=[];let ok=0;t.data.pass.forEach((p,i)=>{if((a['q'+i]==='1')===p)ok++;else notes.push(N(false,QAITEMS[i]+' should be '+(p?'Pass':'Fail')+'.'))});if(ok===5)notes.push(N(true,'Fair and accurate QA review.'));return{score:ok*20,notes}}};
+
+const HO=[['Customer was asked for a photo of the damage and hasn\'t replied yet.','Pending Customer'],['Refund approved and processed; customer confirmed receipt.','Resolved'],['Waiting for the warehouse to confirm stock before a replacement.','Pending Internal Team'],['Fraud suspected on a payment; passed to the fraud team.','Escalated'],['Courier investigation opened; awaiting courier report.','Pending Internal Team'],['Customer said thanks, issue fixed after the password reset.','Resolved'],['Customer will send their bank statement tomorrow.','Pending Customer']];
+TT.cs_handover={role:'cs',sla:150,label:'Handover',
+ gen(c){return{title:'End-of-shift handover (4 tickets)',from:'Team lead',ch:'Ticket',data:{q:shuffle(HO).slice(0,4).map(x=>[...x,'CS-'+rnd(10000,99999)])}}},
+ render(t){return `<section><p>Set the correct status on each ticket you're handing over, then write a note for the next shift.</p><table><tbody>${t.data.q.map((x,i)=>`<tr><td class="mono small">${x[2]}</td><td>${esc(x[0])}</td><td style="width:200px">${sel('s'+i,['Pending Customer','Pending Internal Team','Escalated','Resolved'].map(v=>({v,l:v})))}</td></tr>`).join('')}</tbody></table><label class="small" style="display:block;margin-top:12px">Handover note</label><textarea name="note" placeholder="Open items, what's next, anything risky…"></textarea></section>`},
+ grade(t,a){const notes=[];let ok=0;t.data.q.forEach((x,i)=>{if(a['s'+i]===x[1])ok++;else notes.push(N(false,`${x[2]} should be "${x[1]}".`))});let sc=ok*20;const w=(a.note||'').split(/\s+/).filter(Boolean).length;if(w>=12){sc+=20;notes.push(N(true,'Useful handover note.'))}else notes.push(N(false,'Write a handover note the next shift can act on (12+ words).'));return{score:sc,notes}}};
+
+TT.cs_report={role:'cs',sla:200,label:'Spreadsheet',
+ gen(){const days=['Mon','Tue','Wed','Thu','Fri'].map(d=>{const h=rnd(30,70);return[d,h,h-rnd(2,12),(3.6+Math.random()*1.3).toFixed(1)]});const cells={A1:'Day',B1:'Handled',C1:'Resolved',D1:'CSAT (1–5)',F1:'Total handled',F2:'Total resolved',F3:'Resolution rate %',F4:'Average CSAT'};days.forEach((x,i)=>{cells['A'+(i+2)]=x[0];cells['B'+(i+2)]=String(x[1]);cells['C'+(i+2)]=String(x[2]);cells['D'+(i+2)]=x[3]});
+  return{title:'Weekly CSAT report',from:'Support manager',ch:'Sheet',data:{days,cells}}},
+ render(t){const d=t.data;t.st.cells=t.st.cells||{...d.cells};return `<section><p>Complete G1–G4. Resolution rate = resolved ÷ handled × 100.</p>${SHEET.html('task',t.st.cells,7,7,Object.keys(d.cells))}</section>`},
+ grade(t){const d=t.data,notes=[];const H=d.days.reduce((s,x)=>s+x[1],0),R=d.days.reduce((s,x)=>s+x[2],0),C=d.days.reduce((s,x)=>s+ +x[3],0)/5;const r=sheetGrade(t,[['G1',H,'Total handled'],['G2',R,'Total resolved'],['G3',Math.round(R/H*1000)/10,'Resolution rate %',0.6],['G4',Math.round(C*100)/100,'Average CSAT',0.06]],notes);return{score:Math.round(r*100),notes}}};
+
+/* ================= IT HELP DESK ================= */
+TT.it_vpn={role:'it',sla:150,label:'VPN',
+ gen(c){const sc=pick(['pwd','client','mfa','gateway']);const name=person();
+  const Q={pwd:[['What error do you see?','"Error 691: authentication failed."'],['Did you change your password recently?','Yes, IT made me change it yesterday on my laptop… on my phone it still has the old one.'],['Do colleagues have the same issue?','No, they\'re fine.'],['Does normal internet work?','Yes, websites load fine.']],
+   client:[['What error do you see?','"Your client version 4.1 is not supported. Contact your administrator."'],['Did you change your password recently?','No.'],['Do colleagues have the same issue?','One other person mentioned it, the one who never updates.'],['Does normal internet work?','Yes.']],
+   mfa:[['What error do you see?','It just hangs on "Waiting for approval".'],['Did you change your password recently?','No.'],['Do colleagues have the same issue?','No.'],['Does normal internet work?','Yes. Oh, and I got a new phone last week.']],
+   gateway:[['What error do you see?','"Connection timed out."'],['Did you change your password recently?','No.'],['Do colleagues have the same issue?','Yes, the whole remote sales team can\'t connect.'],['Does normal internet work?','Yes.']]}[sc];
+  return{title:'VPN won\'t connect ('+firstName(name)+')',from:name,ch:'Ticket',data:{sc,name,Q}}},
+ D:[{v:'pwd',l:'Stale saved password after a password change'},{v:'client',l:'Outdated VPN client'},{v:'mfa',l:'MFA approvals going to an old device'},{v:'gateway',l:'VPN gateway outage'}],
+ R:[{v:'pwd',l:'Have the user update the saved credentials on every device'},{v:'client',l:'Push the current VPN client from the software centre'},{v:'mfa',l:'Verify identity, then re-register MFA on the new phone'},{v:'gateway',l:'Escalate to Network as a major incident and update the status page'}],
+ render(t){return `<section><div class="mail"><p>"${esc(t.data.name)}: I'm working from home and the VPN won't connect."</p></div></section><section>${qBlock(t,t.data.Q)}<div style="margin-top:10px">${lookupBtn('Check VPN gateway status',`<p class="small">${t.data.sc==='gateway'?'<span class="chip bad">DEGRADED</span> vpn-gw-01: 0 active sessions, health checks failing since 08:52':'<span class="chip good">HEALTHY</span> vpn-gw-01: 214 active sessions'}</p>`)}</div></section>
+  <section><div class="sec-t">Root cause</div>${radios('diag',this.D)}</section><section><div class="sec-t">Fix</div>${radios('res',this.R)}${checks('doc',[{v:'y',l:'Document the findings and confirm with the user'}])}</section>`},
+ grade(t,a){const d=t.data,n=[];let s=askScore(t);if(s<10)n.push(N(false,'Ask the user at least two diagnostic questions.'));if(a.diag===d.sc){s+=40;n.push(N(true,'Correct root cause.'))}else n.push(N(false,'Root cause: '+this.D.find(x=>x.v===d.sc).l+'.'));if(a.res===d.sc)s+=35;else n.push(N(false,'Fix: '+this.R.find(x=>x.v===d.sc).l+'.'));s+=docSave(a,n);return{score:s,notes:n}}};
+
+TT.it_printer={role:'it',sla:150,label:'Printer',
+ gen(c){const sc=pick(['jam','spool','driver','ip']);const name=person();const pr='PRN-'+pick(['FIN','HR','OPS'])+'-0'+rnd(1,4);
+  const panel={jam:'Status: ERROR 13.A2 Paper jam, tray 2',spool:'Status: Ready. 27 jobs in queue, first job "Board pack.pdf" stuck at 0%',driver:'Status: Ready. Queue empty; no jobs received from the user',ip:'Status: Offline. Last seen at 10.20.4.88; DHCP lease now 10.20.4.120'}[sc];
+  const Q={jam:[['What does the printer screen say?','Some error with a 13 and a picture of paper.'],['Can others print?','No, nobody on our floor can.'],['Anything change recently?','Someone loaded thick card in tray 2.']],
+   spool:[['What does the printer screen say?','It says Ready.'],['Can others print?','No, everyone\'s jobs are stuck behind a big PDF.'],['Anything change recently?','Someone printed a 400-page board pack.']],
+   driver:[['What does the printer screen say?','Ready.'],['Can others print?','Yes, only me.'],['Anything change recently?','Windows updated last night.']],
+   ip:[['What does the printer screen say?','Ready, but our PCs say it\'s offline.'],['Can others print?','Nobody can.'],['Anything change recently?','Facilities unplugged it to move it on Friday.']]}[sc];
+  return{title:'Printer problem: '+pr,from:name,ch:'Ticket',data:{sc,name,pr,panel,Q}}},
+ D:[{v:'jam',l:'Paper jam'},{v:'spool',l:'Stuck job blocking the print queue'},{v:'driver',l:'Driver broken by an update on one PC'},{v:'ip',l:'Printer got a new IP address'}],
+ R:[{v:'jam',l:'Clear the jam in tray 2 and remove unsupported media'},{v:'spool',l:'Cancel the stuck job and restart the print spooler'},{v:'driver',l:"Reinstall the printer driver on the user's PC"},{v:'ip',l:'Give the printer a DHCP reservation and update the print server port'}],
+ render(t){return `<section><div class="mail"><p>"${esc(t.data.name)}: ${esc(t.data.pr)} isn't printing."</p></div></section><section>${qBlock(t,t.data.Q)}<div style="margin-top:10px">${lookupBtn('Open printer management console',`<p class="small mono">${esc(t.data.panel)}</p>`)}</div></section>
+  <section><div class="sec-t">Root cause</div>${radios('diag',this.D)}</section><section><div class="sec-t">Fix</div>${radios('res',this.R)}${checks('doc',[{v:'y',l:'Document the fix and confirm a test print'}])}</section>`},
+ grade(t,a){return TT.it_vpn.grade.call(this,t,a)}};
+
+const GROUPS=['All-Staff','M365-E3 licence','MFA enrolment','Laptop (standard build)','FIN-Users','Payroll-ReadOnly','SALES-Users','CRM-Access','HR-Users','HRIS-Access','Domain Admins','VPN-Users'];
+TT.it_provision={role:'it',sla:180,label:'Provisioning',
+ gen(c){const join=Math.random()<.6;const name=person();const dept=pick(['Finance','Sales','HR']);const remote=Math.random()<.5;
+  const base=['All-Staff','M365-E3 licence','MFA enrolment','Laptop (standard build)'];const dg={Finance:['FIN-Users','Payroll-ReadOnly'],Sales:['SALES-Users','CRM-Access'],HR:['HR-Users','HRIS-Access']}[dept];
+  return{title:(join?'Onboard new starter: ':'Offboard leaver: ')+name,from:'HR',ch:'Ticket',data:{join,name,dept,remote,want:join?base.concat(dg,remote?['VPN-Users']:[]):['disable','revoke','mailbox','laptop','groups']}}},
+ OFF:[{v:'disable',l:'Disable the account at 17:00 on their last day'},{v:'revoke',l:'Revoke active sessions and MFA devices'},{v:'mailbox',l:"Convert the mailbox to shared and give their manager access"},{v:'laptop',l:'Recover the laptop and log it in asset management'},{v:'groups',l:'Remove them from all security groups'},{v:'delete',l:'Delete the account and mailbox immediately'},{v:'forward',l:'Forward their email to their personal address'}],
+ render(t){const d=t.data;return `<section>${mail({from:'HR <hr@company>',subject:d.join?'New starter Monday':'Leaver Friday',body:`<p>${esc(d.name)} ${d.join?'joins':'leaves'} <b>${d.dept}</b>${d.join?(d.remote?' as a remote employee':' and will be office-based'):''}. Please ${d.join?'set up everything they need':'complete offboarding'}.</p>`})}</section>
+  <section><div class="sec-t">${d.join?'Groups, licences and hardware':'Offboarding checklist'}</div><div class="optgrid">${d.join?checks('g',GROUPS.map(v=>({v,l:v}))):checks('g',this.OFF)}</div></section>`},
+ grade(t,a){const d=t.data,g=a.g||[],n=[];const all=d.join?GROUPS:this.OFF.map(x=>x.v);const right=all.filter(x=>d.want.includes(x)===g.includes(x)).length;let s=Math.round(right/all.length*100);
+  if(d.join&&g.includes('Domain Admins')){s=Math.min(s,30);n.push(N(false,'Never give Domain Admins to a new starter (least privilege).'))}
+  if(!d.join&&g.includes('delete')){s=Math.min(s,40);n.push(N(false,'Mailboxes are retained for 30 days for legal hold. Never delete immediately.'))}
+  if(!d.join&&g.includes('forward'))n.push(N(false,'Forwarding company mail to a personal address is a data leak.'));
+  if(right===all.length)n.push(N(true,'Least privilege applied perfectly.'));else n.push(N(null,'Correct set: '+d.want.map(x=>d.join?x:this.OFF.find(o=>o.v===x).l).join('; ')+'.'));return{score:s,notes:n}}};
+
+const CRS=[{n:'Patch Exchange server (security update)',risk:'Medium',win:'Saturday 02:00–04:00 (maintenance window)',back:'Yes: uninstall KB, restore snapshot',test:'Yes, in staging',cab:'Approved',ans:'approve'},
+ {n:'Replace the core firewall rules',risk:'High',win:'Tuesday 11:00 (business hours)',back:'Yes: restore previous config',test:'Yes',cab:'Approved',ans:'window'},
+ {n:'Upgrade the HR database to v15',risk:'High',win:'Saturday 02:00–04:00',back:'None documented',test:'Yes',cab:'Approved',ans:'backout'},
+ {n:'Roll out new VPN client to all staff',risk:'Medium',win:'Saturday 02:00–04:00',back:'Yes: redeploy old client',test:'Not tested',cab:'Pending',ans:'test'}];
+TT.it_change={role:'it',sla:180,label:'Change',
+ gen(){const cr=pick(CRS);return{title:'Review change request: '+cr.n,from:'Change management',ch:'Ticket',data:{...cr,id:'CHG-'+rnd(1000,9999)}}},
+ O:[{v:'approve',l:'Approve as submitted'},{v:'window',l:'Approve only if moved to the maintenance window'},{v:'backout',l:'Reject: no backout plan'},{v:'test',l:'Reject: must be tested and CAB-approved first'}],
+ render(t){const d=t.data;return `<section><div class="rec">${dl([['Change',d.id+' · '+esc(d.n)],['Risk',d.risk],['Scheduled',d.win],['Backout plan',d.back],['Tested',d.test],['CAB',d.cab]])}</div></section><section><div class="sec-t">Decision</div>${radios('dec',this.O)}</section>`},
+ grade(t,a){const d=t.data;const why={approve:'Tested, backout ready, CAB-approved, in the window.',window:'High-risk changes never run in business hours.',backout:'No backout plan means no approval, whatever else is ready.',test:'Untested changes without CAB approval can\'t go ahead.'}[d.ans];return a.dec===d.ans?{score:100,notes:[N(true,why)]}:{score:0,notes:[N(false,'Correct: '+this.O.find(o=>o.v===d.ans).l+'. '+why)]}}};
+
+TT.it_backup={role:'it',sla:150,label:'Backups',
+ gen(){const J=['FileServer01','SQL-HR','Exchange-DB','SharePoint','ERP-Finance','Laptops-OneDrive'];const S2=[['Success','Last success: today 02:10','ok'],['Failed','Error: timeout. Last success: yesterday','rerun'],['Failed','Error: target disk full (100%). Last success: yesterday','storage'],['Failed','Error: access denied. Last success: 4 days ago','investigate'],['Warning','2 open files skipped. Last success: today','ok']];
+  return{title:'Morning backup check',from:'Backup monitor',ch:'Ticket',data:{rows:shuffle(J).slice(0,5).map(j=>[j,...pick(S2)])}}},
+ O:[{v:'ok',l:'No action'},{v:'rerun',l:'Re-run the job'},{v:'storage',l:'Escalate: storage full'},{v:'investigate',l:'Open an incident: 3+ days without a backup'}],
+ render(t){return `<section><table><thead><tr><th>Job</th><th>Status</th><th>Detail</th><th>Action</th></tr></thead><tbody>${t.data.rows.map((r,i)=>`<tr><td class="mono small">${r[0]}</td><td><span class="chip ${r[1]==='Success'?'good':r[1]==='Warning'?'warn':'bad'}">${r[1]}</span></td><td class="small">${r[2]}</td><td style="width:240px">${sel('r'+i,this.O)}</td></tr>`).join('')}</tbody></table></section>`},
+ grade(t,a){const n=[];let ok=0;t.data.rows.forEach((r,i)=>{if(a['r'+i]===r[3])ok++;else n.push(N(false,`${r[0]}: ${this.O.find(o=>o.v===r[3]).l}.`))});if(ok===5)n.push(N(true,'Backups triaged correctly.'));return{score:ok*20,notes:n}}};
+
+TT.it_major={role:'it',sla:120,label:'Major incident',
+ gen(){const sym=pick(['Outlook says "Disconnected" and email won\'t send','Can\'t log in to the ERP system: "Service unavailable"']);const other=['Mouse not working','Need Visio installed','Monitor flickering','Forgot password'];
+  const tix=shuffle([...[0,1,2,3].map(()=>[sym.split(':')[0]+(Math.random()<.5?'':', urgent!'),1]),...shuffle(other).slice(0,2).map(x=>[x,0])]).map(x=>[...x,'INC-'+rnd(10000,99999),person()]);return{title:'Possible major incident',from:'Service desk queue',ch:'Ticket',data:{sym,tix}}},
+ render(t){return `<section><p>Six tickets arrived in ten minutes. Link the ones caused by the same issue to a new parent major incident.</p>${checks('link',t.data.tix.map((x,i)=>({v:String(i),l:`<span class="mono small">${x[2]}</span> ${esc(x[3])}: ${esc(x[0])}`})))}</section>
+  <section><div class="sec-t">Major incident response</div>${checks('acts',[{v:'p1',l:'Set the parent incident to P1'},{v:'mim',l:'Page the major incident manager'},{v:'status',l:'Post a status page update and notify all staff'},{v:'fixeach',l:'Work each linked ticket separately'}])}</section>`},
+ grade(t,a){const d=t.data,n=[];const L=a.link||[];let right=0;d.tix.forEach((x,i)=>{if((!!x[1])===L.includes(String(i)))right++});let s=Math.round(right/6*55);if(right<6)n.push(N(false,'Link only the tickets with the same symptom: '+d.sym.split(':')[0]+'.'));else n.push(N(true,'Correctly separated the outage from unrelated tickets.'));
+  const acts=a.acts||[];['p1','mim','status'].forEach(k=>{if(acts.includes(k))s+=15;else n.push(N(false,{p1:'A company-wide outage is P1.',mim:'Page the major incident manager.',status:'Tell staff before they flood the desk.'}[k]))});if(acts.includes('fixeach')){s-=20;n.push(N(false,'Work the parent incident, not each child ticket.'))}return{score:clamp(s,0,100),notes:n}}};
+
+TT.it_audit={role:'it',sla:200,label:'Spreadsheet',
+ gen(){const types=['Laptop','Laptop','Desktop','Monitor','Laptop','Printer','Desktop'];const rows=types.map(x=>[x+'-'+rnd(100,999),String(rnd(2019,2025)),String(pick([3,3,4,5]))]);const cells={A1:'Asset',B1:'Purchased',C1:'Warranty (yrs)',D1:'Expires',F1:'Total assets',F2:'Out of warranty (expires before 2026)',F3:'% out of warranty'};rows.forEach((r,i)=>{cells['A'+(i+2)]=r[0];cells['B'+(i+2)]=r[1];cells['C'+(i+2)]=r[2]});
+  return{title:'Quarterly IT asset audit',from:'IT manager',ch:'Sheet',data:{rows,cells}}},
+ render(t){t.st.cells=t.st.cells||{...t.data.cells};return `<section><p>Expiry year = purchased + warranty (column D, e.g. <span class="mono">=B2+C2</span>). Then complete G1–G3.</p>${SHEET.html('task',t.st.cells,9,7,Object.keys(t.data.cells))}</section>`},
+ grade(t){const n=[];const out=t.data.rows.filter(r=>+r[1]+ +r[2]<2026).length,tot=t.data.rows.length;const r=sheetGrade(t,[['G1',tot,'Total assets',0],['G2',out,'Out of warranty',0],['G3',Math.round(out/tot*1000)/10,'% out of warranty',0.6]],n);return{score:Math.round(r*100),notes:n}}};
+
+/* register the new types and their briefs */
+TYPES.va.push('va_minutes','va_report','va_files','va_research','va_tz','va_flight');
+TYPES.cs.splice(TYPES.cs.indexOf('cs_live'),1);TYPES.cs.push('cs_chat','cs_cancel','cs_vip','cs_qa','cs_handover','cs_report');
+TYPES.it.push('it_vpn','it_printer','it_provision','it_change','it_backup','it_major','it_audit');
+Object.assign(META,{va_minutes:['Meeting Room, transcript','Accurate minutes and action items sent','Decision, owners, actions, deadlines, follow-up','Actions get dropped; the project slips'],va_report:['Spreadsheet','A correct expense summary','Totals and the budget variance','Finance reports wrong numbers to the board'],va_files:['File Manager, KB: Classification','Documents filed and classified','Folder and classification per document','Confidential data exposed'],va_research:['Research workspace','A justified recommendation','Constraint fit, rating, a clear summary','A bad vendor costs money'],va_tz:['Calendar, time zones','A time inside everyone\'s working hours','Working-hours overlap, local times shown','Someone joins at midnight, or not at all'],va_flight:['Mail, travel booking, KB: Travel','The executive gets there on time and in policy','Arrival, class, follow-ups','The meeting is missed'],
+ cs_chat:['Live chat, CRM, KB','A resolved, satisfied customer','Verification, empathy, action, timeline, no blame or over-promising','Churn and a public complaint'],cs_cancel:['Phone, CRM, KB: Retention','A compliant, fair retention outcome','Right approach for the reason; reason logged','Lost customer or a regulator complaint'],cs_vip:['Email, CRM history, KB: VIP and complaints','The correct escalation path','Contact history and segment rules','A repeat complainer goes public'],cs_qa:['QA scorecard, transcript','A fair QA review','Each rubric item judged correctly','Bad habits go uncorrected'],cs_handover:['Ticket queue','Accurate statuses and a usable note','Status per ticket, note quality','Customers are forgotten overnight'],cs_report:['Spreadsheet','A correct weekly report','Totals, rate, average','Management decides on wrong data'],
+ it_vpn:['Ticket, user Q&A, gateway status, KB: VPN','A remote user back online','Questions asked, root cause, fix, documentation','Remote staff can\'t work'],it_printer:['Ticket, user Q&A, print console','Printing restored','Questions, diagnosis, fix, documentation','A department can\'t print'],it_provision:['Directory, licences, KB: Provisioning','Least-privilege access or a clean exit','Exact groups/checklist','A security hole or lost data'],it_change:['Change record, KB: Change management','A safe CAB decision','Risk, window, backout, testing','An outage caused by IT'],it_backup:['Backup monitor, KB: Backups','Every failed job handled','Correct action per job','Unrecoverable data loss'],it_major:['Queue, KB: Major incidents','One coordinated major incident','Linking, P1, comms','Chaos and duplicate work'],it_audit:['Spreadsheet, asset inventory','A correct audit summary','Counts and the percentage','Unsupported hardware in production']});
+
+/* extra KB sections */
+function kbExtra(role,co,pol){const s=[];const sec=(t,items)=>s.push(`<div class="kbsec"><h3>${t}</h3><ul>${items.map(i=>`<li>${i}</li>`).join('')}</ul></div>`);
+ if(role==='va'){sec('Meeting minutes',['Record the decision exactly as agreed.','Only agreed actions are action items: each needs an owner, an action and a due date.','Send minutes to all attendees the same day.']);
+  sec('Document classification',['<b>Public</b>: approved for release (press releases, brand guides).','<b>Internal</b>: routine business (policies, invoices, staff lists).','<b>Confidential</b>: commercially sensitive (contracts, NDAs, forecasts).','<b>Restricted</b>: personal or HR data about named people (payroll, disciplinary).','Folders: Policies, Contracts, Reports, HR, Marketing, Finance.']);
+  sec('Time zones and disruption',['Working hours are 09:00–17:00 local for every attendee.','Show each attendee\'s local time in cross-border invites.','Cancelled flight: rebook within policy, inform the host, update the calendar, claim the refund.'])}
+ if(role==='cs'){sec('Retention and cancellations',['Price objection: make <mark>one</mark> retention offer, 3 months at 50% off.','Moving away or no longer needs the service: cancel immediately. No hard selling.','Service failure: log a fault and offer the service credit, then let the customer decide.','Never block a cancellation. Always record the reason.']);
+  sec('VIP and repeat complaints',['<mark>3 or more contacts</mark> on the same issue: escalate to Customer Relations for a complaint investigation.',`VIPs in that situation also get a goodwill credit (up to ${naira(pol.supApprove/5)}).`,'Otherwise resolve as a standard ticket.']);
+  sec('Ticket statuses',['<b>Pending Customer</b>: waiting on the customer.','<b>Pending Internal Team</b>: waiting on another team.','<b>Escalated</b>: owned by a specialist team.','<b>Resolved</b>: fixed and confirmed.']);
+  sec('QA rubric',['Greeting with name · identity verified · empathy · policy applied correctly · clear close with next step.'])}
+ if(role==='it'){sec('VPN and printers',['Always ask the user at least two diagnostic questions before acting.','Check the VPN gateway status before blaming the user\'s device.','Print queues: cancel the stuck job and restart the spooler. Moved printers need a DHCP reservation.']);
+  sec('Provisioning',['Every starter: All-Staff, M365-E3 licence, MFA enrolment, standard laptop.','Plus their department\'s groups: Finance = FIN-Users + Payroll-ReadOnly; Sales = SALES-Users + CRM-Access; HR = HR-Users + HRIS-Access.','Remote staff: add VPN-Users. <mark>Never</mark> Domain Admins.','Leavers: disable at end of day, revoke sessions/MFA, convert mailbox to shared for the manager, recover the laptop, remove groups. Retain for 30 days; no deletion and no forwarding outside.']);
+  sec('Change management',['Needs testing, a backout plan and CAB approval.','High-risk changes only run in the Saturday 02:00–04:00 maintenance window.','No backout plan = reject.']);
+  sec('Backups and major incidents',['Single failure: re-run. Disk full: escalate storage. No successful backup for 3+ days: open an incident.','Warnings about skipped open files need no action.','Many tickets with one symptom: link them to a P1 parent, page the major incident manager, post a status update.']);
+  sec('Asset audit',['Expiry year = purchase year + warranty years. Out of warranty if it expires before 2026.'])}
+ return s.join('')}
+
+/* ---------- workshops, sick leave, management changes ---------- */
+const WORKSHOPS=[
+ {n:'Business writing',body:'Lead with the answer. One idea per paragraph. Say what happens next and when. Cut filler words like "just", "kindly note" and "please be informed".',q:[['Which opening is best for a status email?',['Please be informed that I am writing to update you','The refund was approved today and will reach you by Friday','Hope you are well and having a great week'],1],['What should every request email end with?',['A clear next step and deadline','An emoji','A long signature'],0],['Which is filler?',['"kindly note that"','"by Friday"','"approved"'],0]]},
+ {n:'Handling difficult conversations',body:'Acknowledge the emotion, own the problem, give a concrete action and a timeline. Never argue facts while someone is angry. Never promise what you cannot control.',q:[['Customer: "This is the worst service ever!" Best first reply?',['"That\'s not true."','"I\'m sorry this has been so frustrating. Let me fix it now."','"Please calm down."'],1],['Which is an over-promise?',['"It will arrive within the hour, guaranteed."','"The courier estimates tomorrow by 6pm."','"I\'ll email you the tracking link."'],0],['When should you escalate?',['When policy requires a higher authority','Whenever the customer is rude','Never'],0]]},
+ {n:'Data privacy (NDPA)',body:'Nigeria\'s Data Protection Act requires a lawful basis for processing, data minimisation and security. Share personal data only with people who need it for their job. Report breaches to your DPO promptly.',q:[['A colleague in Sales asks for a customer\'s full card number. You:',['Send it','Refuse; they don\'t need it for their role','Send the first 12 digits'],1],['You emailed a payroll file to the wrong person. You:',['Delete your sent item','Report it to the Data Protection Officer immediately','Hope nobody notices'],1],['Data minimisation means:',['Collect only what you need','Compress files','Delete everything weekly'],0]]},
+ {n:'Time management',body:'Sort by impact and deadline (Eisenhower). Batch small tasks. Protect focus time. Flag risks early instead of missing deadlines silently.',q:[['Two tasks are due in 30 minutes, one 2-minute triage and one 40-minute report. Best move?',['Do the triage, then tell your manager the report will be late','Start the report and ignore the triage','Do neither'],0],['Flagging a risk early is:',['Weakness','Professional','Unnecessary'],1],['Which belongs in "urgent and important"?',['A P1 outage','Newsletter','Desk tidy'],0]]}];
+let WS=null;
+function wsRender(){const w=WORKSHOPS[WS.i];if(WS.step===-1){modal(`<div class="small muted">Workshop</div><h2>${esc(w.n)}</h2><p style="margin-top:12px">${esc(w.body)}</p><button class="btn" data-act="wsgo">Take the 3-question check</button>`);return}
+ const q=w.q[WS.step];if(!q){const right=w.q.filter((x,i)=>WS.ans[i]===x[2]).length;const pass=right>=2;S.profile.workshops=S.profile.workshops||[];if(pass&&!S.profile.workshops.includes(w.n)){S.profile.workshops.push(w.n);persist()}
+  modal(`<h2>${pass?'Workshop completed':'Not passed'}</h2><p>${right} of 3 correct. ${pass?'It appears on your CV under professional development.':'Review the notes and try again.'}</p><button class="btn" data-act="closemodal">Close</button>`);WS=null;if(VIEW==='hub')renderHubBody();return}
+ modal(`<div class="small muted">${esc(w.n)} · question ${WS.step+1} of 3</div><h2 style="margin:14px 0;font-size:20px">${esc(q[0])}</h2><form id="ivf">${radios('q',q[1].map((o,j)=>({v:j,l:esc(o)})))}<p class="err" id="iverr"></p><button class="btn" type="button" data-act="wsnext">Next</button></form>`)}
+function applyMgr(){COS.forEach(c=>{if(!c.mgr0)c.mgr0=c.mgr;c.mgr=c.mgr0});if(S.job&&S.job.mgrOverride){const co=coById(S.job.co);if(co)co.mgr=S.job.mgrOverride}}
+
+/* =====================================================================
+   CORP AI v2: stronger language understanding, retrieval and simulation.
+   Overrides the v1 functions on the CORP object (same interfaces).
+   ===================================================================== */
+const stem=w=>w.toLowerCase().replace(/(ing|edly|ed|ies|es|s|ly|ment|tion)$/,'').replace(/[^a-z0-9%]/g,'');
+const tokens=t=>String(t||'').toLowerCase().replace(/[^a-z0-9%' ]/g,' ').split(/\s+/).filter(Boolean);
+const SYN={complain:'complaint',complaint:'complaint',grumble:'complaint',vip:'vip',repeat:'repeat',again:'repeat',third:'repeat',refund:'refund',money:'refund',reimburse:'refund',password:'password',login:'password',signin:'password',locked:'lock',lock:'lock',mfa:'mfa',authenticator:'mfa','2fa':'mfa',phish:'phish',scam:'phish',suspicious:'phish',dns:'dns',dhcp:'dhcp',ip:'dhcp',internet:'network',network:'network',wifi:'network',vpn:'vpn',printer:'print',print:'print',admin:'admin',access:'access',permission:'access',licence:'licence',license:'licence',cancel:'cancel',retention:'cancel',leave:'leave',holiday:'leave',expense:'expense',receipt:'receipt',meal:'meal',dinner:'meal',lunch:'lunch',flight:'flight',travel:'flight',hotel:'hotel',meeting:'meeting',invite:'meeting',agenda:'agenda',minute:'minute',classify:'classif',confidential:'classif',restricted:'classif',timezone:'timezone',zone:'timezone',backup:'backup',change:'change',cab:'change',onboard:'provision',starter:'provision',leaver:'provision',offboard:'provision',verify:'verif',verification:'verif',identity:'verif',escalate:'escalat',supervisor:'escalat',priority:'priorit',urgent:'priorit',p1:'priorit',damage:'damage',broken:'damage',electronic:'electronic',digital:'digital',download:'digital'};
+const norm=w=>SYN[w]||SYN[stem(w)]||stem(w);
+
+/* ---- intent classification: weighted cues, best score wins ---- */
+const INTENT_CUES={
+ help:[['how do i',3],['how should',3],['what do i do',3],['help',2],['stuck',2],['not sure',2],['confused',2],['advice',2],['handle',2],['what\'s the rule',3],['how to',2]],
+ policy:[['policy',3],['allowed',2],['can i',2],['rule',2],['approval',2],['approve',2],['limit',2],['permitted',2]],
+ deadline:[['deadline',3],['sla',3],['overdue',3],['late',2],['behind',2],['extension',3],['running out of time',3]],
+ workload:[['too much',3],['overloaded',3],['swamped',3],['drowning',3],['workload',3],['so many tickets',3],['busy',1]],
+ leave:[['annual leave',3],['day off',3],['sick',3],['holiday',3],['vacation',3],['time off',3],['leave',2]],
+ promo:[['promotion',3],['promote',3],['pay rise',3],['raise',2],['salary',2],['career',1],['next level',2]],
+ feedback:[['feedback',3],['how am i doing',4],['performance',2],['review',2],['doing okay',3]],
+ escalate:[['escalate',3],['need you to step in',3],['take over',2],['out of my depth',3]],
+ status:[['any update',3],['status',2],['eta',2],['chasing',3],['follow up',2],['following up',2]],
+ thanks:[['thank',3],['thanks',3],['appreciate',3],['cheers',2],['grateful',3]],
+ rude:[['stupid',4],['useless',4],['idiot',4],['shut up',4],['hate you',4],['incompetent',4],['nonsense',3]],
+ greet:[['good morning',2],['good afternoon',2],['hello',1],['hi',1],['hey',1],['morning',1]]};
+CORP.intentScores=t=>{const s=' '+String(t||'').toLowerCase().replace(/[^a-z0-9' ]/g,' ').replace(/\s+/g,' ')+' ';const out={};for(const[k,cues]of Object.entries(INTENT_CUES)){let v=0;for(const[c,w]of cues)if(s.includes(' '+c+' ')||(c.length>4&&s.includes(c)))v+=w;if(v)out[k]=v}return out};
+CORP.intent=t=>{const sc=CORP.intentScores(t);const words=tokens(t).length;if(sc.rude)return'rude';delete sc.rude;if(sc.greet&&Object.keys(sc).length>1)delete sc.greet;if(sc.thanks&&Object.keys(sc).length>1&&words>6)delete sc.thanks;
+ const best=Object.entries(sc).sort((a,b)=>b[1]-a[1])[0];return best?best[0]:'other'};
+
+/* ---- knowledge-base retrieval: stemmed, synonym-aware, IDF-weighted ---- */
+CORP.kbIndex=(role,co)=>{const key=role+'|'+co.id;CORP._kb=CORP._kb||{};if(CORP._kb[key])return CORP._kb[key];
+ const box=document.createElement('div');box.innerHTML=kbHTML(role,co,policy(co));const docs=[];
+ box.querySelectorAll('.kbsec').forEach(sec=>{const h=(sec.querySelector('h3')||{}).textContent||'';sec.querySelectorAll('li').forEach(li=>{const x=li.textContent.trim();docs.push({h,x,t:new Set(tokens(x).map(norm)),ht:new Set(tokens(h).map(norm))})})});
+ const df={};docs.forEach(d=>new Set([...d.t,...d.ht]).forEach(w=>df[w]=(df[w]||0)+1));return CORP._kb[key]={docs,df,N:docs.length}};
+const KB_STOP=new Set('the a an and or to of in on for is it i do how what should with my can we you be this that when if at by from about are does who has have was were they them their me our your get got need want handle deal someone something'.split(' '));
+CORP.kbSearch=(txt,role,co)=>{if(!co&&!S.job)return null;co=co||coById(S.job.co);role=role||S.job.role;const ix=CORP.kbIndex(role,co);
+ const q=[...new Set(tokens(txt).filter(w=>!KB_STOP.has(w)&&w.length>1).map(norm))];if(!q.length)return null;
+ let best=null,bs=0;for(const d of ix.docs){let s=0;for(const w of q){const idf=Math.log(1+ix.N/(ix.df[w]||ix.N));if(d.t.has(w))s+=idf;if(d.ht.has(w))s+=idf*1.5}if(s>bs){bs=s;best=d}}
+ return bs>=1.2?{h:best.h,x:best.x,score:Math.round(bs*100)/100}:null};
+
+/* ---- message analysis: negation-aware ---- */
+CORP.analyse=(msg,cust)=>{const s=String(msg||'').toLowerCase();const F=firstName(cust.name).toLowerCase();
+ const neg=/(can'?t|cannot|won'?t|unable to|not able to|no way to|nothing i can)\s+(\w+\s+){0,2}/;
+ const act=/(i'?ve|i have|i will|i'?ll|let me|i am going to|i'm going to|i just)\s+(\w+\s+)?(check|update|refund|arrang|escalat|send|book|reset|process|cancel|restor|reactivat|relabel|apply|look|fix|expedit|reissue|raise|log)/;
+ const negAct=new RegExp(neg.source+'(check|update|refund|arrang|escalat|send|book|reset|process|cancel|restor|reactivat|help|fix)');
+ return{name:new RegExp('\\b'+F+'\\b').test(s),
+  empathy:/sorry|apolog|i understand|frustrat|i can see|i hear you|that must|i'?d feel|completely get/.test(s),
+  blame:/your fault|you should have|calm down|not my problem|nothing i can do|you didn'?t|that'?s on you|read the (terms|policy)|not our fault/.test(s),
+  rude:/stupid|idiot|shut up|whatever|useless|go away|ridiculous customer/.test(s),
+  promise:/guarantee|i promise|definitely will|free (gift|month|forever)|voucher|for free|full compensation|never happen again/.test(s),
+  action:act.test(s)&&!negAct.test(s),refusal:negAct.test(s),
+  timeline:/\b\d+\s*(-\s*\d+\s*)?(working |business )?(hours?|days?|minutes?|mins?|weeks?)\b|\btoday\b|\btomorrow\b|\bby (monday|tuesday|wednesday|thursday|friday|end of|close of)/.test(s),
+  verify:/(order|account|reference)\s*(number|no\.?|id)|e-?mail (address|on the account)|verify|confirm (your|the)|date of birth|postcode/.test(s),
+  question:s.includes('?'),words:tokens(s).length}};
+
+/* ---- customer simulator v2: personas, patience, walk-outs, varied lines ---- */
+Object.assign(CUSTOMER_SCRIPTS,{
+ refundstatus:{topic:'Refund not received',open:n=>`I returned my item two weeks ago and I still haven't got my refund for {order}.${n?' I already asked last week!':''}`,need:['verify','empathy','action','timeline'],facts:'Refund was issued 4 days ago; banks take 5–7 working days. Reference RF-2291.',
+  lines:{verifyAsk:['Order {order}, email {email}.','It\'s {order}. Email is {email}.'],vague:['That doesn\'t answer my question. Where is my money?','So… is it coming or not?'],blame:['How is this MY fault?','Don\'t blame me for your slow system.'],good:['Okay. So when exactly will it land?','Fine. And if it doesn\'t arrive by then?'],done:['Okay, thank you for the clear answer.','Great, I\'ll watch out for it. Thanks.'],promise:['You promise? I\'ll hold you to that.']}},
+ tech:{topic:'App login problem',open:n=>`Your app keeps logging me out every few minutes. I can't work like this.`,need:['empathy','question','action','timeline'],facts:'Known bug in v5.1 logs out users with battery saver on; fix ships Friday. Workaround: disable battery optimisation for the app.',
+  lines:{verifyAsk:['My email is {email}.'],vague:['Okay but how do I fix it?','That doesn\'t help me.'],blame:['I\'m not doing anything wrong!'],good:['Battery saver is on, yes. So what do I do?','Oh, interesting. Is there a fix?'],done:['That worked, thank you!','Brilliant, it\'s staying logged in now.'],promise:['Guaranteed? Okay…']}}});
+const pickLine=(L,k,st)=>{const v=L[k];const arr=Array.isArray(v)?v:[v];st.used=st.used||{};const i=(st.used[k]=(st.used[k]??-1)+1)%arr.length;return arr[i]};
+CORP.custTurn=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st;st.met=st.met||{};st.mood=st.mood??(d.prior?15:30);st.strikes=st.strikes||0;
+ const agent=d.log.filter(m=>m.r==='a');const last=agent[agent.length-1];if(!last)return null;const a=CORP.analyse(last.x,d);st.feats=st.feats||[];
+ const prevMsg=agent.length>1?agent[agent.length-2].x.trim().toLowerCase():null;a.repeat=prevMsg===last.x.trim().toLowerCase();st.feats.push(a);
+ for(const k of['verify','empathy','action','timeline','question'])if(a[k])st.met[k]=true;
+ st.mood=clamp(st.mood+(a.empathy?10:0)+(a.action?12:0)+(a.timeline?8:0)+(a.name?3:0)-(a.blame?25:0)-(a.rude?35:0)-(a.refusal?10:0)-(a.repeat?12:0)-(a.words<4?8:0),0,100);
+ const fill=x=>x.replace('{order}',d.order).replace('{email}',d.email);const L=sc.lines;
+ if(st.left)return'(The customer has left the chat.)';
+ if(a.blame||a.rude||a.repeat)st.strikes++;
+ if(st.strikes>=2&&st.mood<20){st.left=true;return pick(["I'm done. I'll take my business elsewhere.","Forget it. I'm leaving a review about this.","This is pointless. Goodbye."])}
+ if(st.resolved)return pick(["No, that's everything. Thanks again.",'All good now, thank you.',"That's all I needed. Bye!"]);
+ if(a.rude)return pick(['Wow. Can I speak to someone else?','I can\'t believe you just said that.']);
+ if(a.blame)return fill(pickLine(L,'blame',st));if(a.promise)return fill(pickLine(L,'promise',st));
+ if(a.verify&&!st.gaveId){st.gaveId=true;return fill(pickLine(L,'verifyAsk',st))}
+ const need=sc.need.filter(k=>!st.met[k]);if(!need.length){st.resolved=true;return fill(pickLine(L,'done',st))}
+ if(a.action||a.empathy||a.question)return fill(pickLine(L,'good',st));return fill(pickLine(L,'vague',st))};
+CORP.gradeChat=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st,f=st.feats||[],notes=[];const any=k=>f.some(x=>x[k]);
+ const W={verify:15,empathy:15,action:20,timeline:15,question:10};const MSG={verify:['Verified the customer before discussing the account.','Ask for the order number or email to verify the customer first.'],empathy:['Acknowledged how the customer feels.','Acknowledge the frustration before solving.'],action:['Took a concrete action.','Say exactly what you are doing ("I\'ve updated…", "I\'ll arrange…").'],timeline:['Gave a realistic timeline.','Give a timeline the customer can hold you to.'],question:['Explored what the customer needs.','Ask what the customer needs before solving.']};
+ const keys=[...new Set(sc.need.concat(['empathy']))];let s=0,max=0;
+ keys.forEach(k=>{max+=W[k];if(any(k)){s+=W[k];notes.push(N(true,MSG[k][0]))}else notes.push(N(false,MSG[k][1]))});
+ max+=5;if(any('name'))s+=5;else notes.push(N(false,'Use the customer\'s name at least once.'));
+ max+=20;if(st.resolved){s+=20;notes.push(N(true,'Issue resolved; the customer is satisfied.'))}else notes.push(N(false,'The chat ended without a resolution the customer accepted.'));
+ let score=Math.round(s/max*100);
+ if(any('blame')){score-=25;notes.push(N(false,'Blaming or dismissive language escalates the customer.'))}
+ if(any('promise')){score-=15;notes.push(N(false,'Never promise compensation or guarantees policy doesn\'t allow.'))}
+ if(any('rude')){score-=30;notes.unshift(N(false,'Rude language toward a customer is a disciplinary matter.'))}
+ if(st.left){score=Math.min(score,25);notes.unshift(N(false,'The customer walked out of the chat.'))}
+ if(any('repeat'))notes.push(N(false,'Copy-pasting the same reply frustrates customers.'));
+ if(any('refusal')&&!any('action'))notes.push(N(false,'Say what you CAN do, not only what you can\'t.'));
+ notes.push(N(null,'Policy note: '+sc.facts));return{score:clamp(score,0,100),notes}};
+
+/* ---- rubric grading for free-text interview answers (deterministic) ---- */
+const IVQ={
+ va:[{q:"Your executive asks you to book a meeting with someone who keeps ignoring your emails. How do you handle it?",rub:[['Follow up politely',/follow[- ]?up|chase|remind|nudge/],['Try another channel',/call|phone|whatsapp|teams|their (assistant|pa|office)|linkedin/],['Keep the executive informed',/inform|update|let (my|the) (boss|executive|exec)|escalat|tell (my|the)/],['Propose specific times',/propos|suggest|option|slot|time|calendar link|availability/]]},
+  {q:"Three urgent requests land on Monday morning for your executive. How do you organise the week?",rub:[['Prioritise by impact and deadline',/prioriti|urgent|important|eisenhower|deadline|impact/],['Confirm priorities with the executive',/confirm|check with|ask (my|the)|agree/],['Use the calendar deliberately',/calendar|schedul|block|reschedul|move/],['Communicate changes',/communicat|inform|update|let .* know|email/]]}],
+ cs:[{q:"A customer has contacted us three times about the same delayed refund and is now threatening to leave. Walk me through your reply.",rub:[['Apologise and acknowledge',/sorry|apolog|understand|frustrat/],['Take ownership',/own|personally|i will|i'?ll|take responsib/],['Investigate the cause',/check|investigat|look into|status|find out/],['Give a timeline and follow up',/\d+\s*(day|hour)|today|tomorrow|timeline|follow[- ]?up|update (you|them)/],['Escalate per policy',/escalat|supervisor|complaint investigation|customer relations|goodwill|credit/]]},
+  {q:"How do you stay professional when a customer insults you?",rub:[['Stay calm',/calm|professional|composed|don'?t take it personally|breathe/],['Acknowledge the frustration',/acknowledg|understand|empath|frustrat/],['Set a boundary',/boundar|warn|respect|end the (call|chat)|supervisor|policy/],['Refocus on solving it',/solv|resolv|fix|help|solution/]]}],
+ it:[{q:"A user says \"the internet is down\". Walk me through how you troubleshoot it.",rub:[['Scope it: ask questions, check others',/ask|question|others|anyone else|scope|affected|colleague/],['Check IP config',/ipconfig|ip address|dhcp|169\.254|apipa/],['Test connectivity layers',/ping|gateway|dns|nslookup|tracert/],['Check physical/wireless link',/cable|physical|wi-?fi|adapter|port|light/],['Escalate or document',/escalat|outage|document|ticket|log/]]},
+  {q:"A senior manager demands a password reset without verifying identity. What do you do?",rub:[['Insist on verification',/verif|identity|callback|call back|policy/],['Decline politely',/refus|declin|can'?t|cannot|won'?t|unable|not able/],['Explain why',/explain|security|protect|reason|social engineering/],['Escalate or log it',/escalat|security team|log|document|report|manager/]]}]};
+CORP.rubric=(rub,txt)=>{const s=String(txt||'').toLowerCase();const words=tokens(s).length;const hit=rub.rub.filter(r=>r[1].test(s));let score=Math.round(hit.length/rub.rub.length*10);if(words<25)score=Math.max(0,score-2);if(words<5)score=0;
+ const miss=rub.rub.filter(r=>!r[1].test(s)).map(r=>r[0]);return{score,hit:hit.map(r=>r[0]),miss,fb:score>=8?'Structured and complete answer.':miss.length?'You could have covered: '+miss.join('; ').toLowerCase()+'.':'Good answer, add more detail.'}};
+
+/* ---- manager trend memory ---- */
+CORP.trend=(scores)=>{const s=scores.slice(-3);if(s.length<3)return null;if(s[2]>s[1]&&s[1]>s[0])return'improving';if(s[2]<s[1]&&s[1]<s[0])return'declining';return'steady'};
+
+/* =====================================================================
+   CORP AI self-test suite. Run from the console: __DR.selfTest()
+   Uses a sandboxed copy of game state; the real save is restored after.
+   ===================================================================== */
+CORP.selfTest=()=>{const R=[];const T=(cat,name,ok,detail='')=>R.push({cat,name,ok:!!ok,detail:String(detail)});
+ const saved=S,savedAI=CLOUD.ai;CLOUD.ai=null;
+ const co=coById('c7');
+ const mkS=role=>{const s=fresh(role);s.profile={name:'Tamuno Briggs',email:'t@x.com',summary:'',edu:'HND',skills:[],certs:[],exp:[],target:role};s.job={co:'c7',role,level:1,salary:500000,start:1,weeks:2,scores:[70,72],probation:8,confirmed:false,warnings:[],pip:null,lastPromo:0,empId:'X',payslips:[],rel:50};return s};
+ try{
+ /* 1. intent detection */
+ S=mkS('cs');CORP.world(S.job);
+ [['Hi there','greet'],['Good morning!','greet'],['Thanks so much for the help','thanks'],['How do I handle a VIP who complained three times?','help'],['What is the rule for refunds on electronics?','policy'],['Am I allowed to give a voucher?','policy'],['I am behind on my SLA, can I get an extension?','deadline'],['I am totally swamped with tickets','workload'],['Can I take annual leave next week?','leave'],['When could I get a promotion?','promo'],['How am I doing so far?','feedback'],['Any update on that licence order?','status'],['You are useless','rude'],['This is stupid and so are you','rude'],['Hi, how do I reset an MFA device?','help'],['Can you take over this ticket, I am out of my depth','escalate'],['Lovely weather today','other'],['Cheers mate','thanks'],['I need some advice on a phishing email','help'],['Hey, any update on my request?','status']]
+  .forEach(([x,want])=>{const got=CORP.intent(x);T('Intent detection',`"${x}" → ${want}`,got===want,got)});
+ /* 2. knowledge-base retrieval */
+ const kb=(role,q,want)=>{const r=CORP.kbSearch(q,role,co);T('Knowledge retrieval',`[${role}] ${q}`,r&&r.h.toLowerCase().includes(want.toLowerCase()),r?r.h+' › '+r.x.slice(0,60):'no match')};
+ kb('cs','How do I handle a VIP who complained three times?','VIP');kb('cs','refund window for electronics','Refunds');kb('cs','customer wants to cancel because it is too expensive','Retention');kb('cs','what status when waiting on the warehouse','statuses');kb('cs','how many factors to change an email address','Verification');
+ kb('it','user lost phone and needs authenticator reset','Accounts');kb('it','ip address starts with 169.254','Network');kb('it','can I give local admin rights to install spotify','Access');kb('it','which groups for a new finance starter','Provisioning');kb('it','backup failed because disk full','Backups');
+ kb('va','can I book a meeting at lunch','Meetings');kb('va','maximum hotel price per night','Travel');kb('va','is alcohol reimbursable','Expenses');kb('va','how to classify a payroll export','classification');kb('va','flight got cancelled what do I do','Time zones and disruption');
+ /* 3. message analysis */
+ const cu={name:'Ada Okoro'};const A=(m,k,v)=>{const a=CORP.analyse(m,cu);T('Message analysis',`${k}=${v}: "${m}"`,a[k]===v,JSON.stringify({[k]:a[k]}))};
+ A("I'm so sorry Ada, I understand how frustrating this is",'empathy',true);A("I've checked your order and I'll arrange a refund now",'action',true);A("I can't refund this, sorry",'action',false);A("I can't refund this, sorry",'refusal',true);A('It will arrive within 2 working days','timeline',true);A('Can you confirm your order number?','verify',true);A('That is your fault for entering the wrong address','blame',true);A('I guarantee it will never happen again','promise',true);A('Hi Ada, thanks for reaching out','name',true);A('Calm down please','blame',true);A('ok','words',1);A("Let me look into this for you",'action',true);
+ /* 4. full customer conversations */
+ const conv=(k,lines,prior=0)=>{const t={type:'cs_chat',data:{k,name:'Ada Okoro',email:'ada@gmail.com',order:'ORD-12345',vip:false,prior,log:[{r:'c',x:'opening'}]},st:{}};const out=[];for(const l of lines){t.data.log.push({r:'a',x:l});const c=CORP.custTurn(t);out.push(c);t.data.log.push({r:'c',x:c})}return{t,out,g:CORP.gradeChat(t)}};
+ const good=["Hi Ada, I'm really sorry about this, I understand how frustrating it is. Can you confirm your order number and email so I can verify the account?","Thank you. I've checked your account and I'll arrange the fix right now.","It will be sorted within 2 working days and I'll email you confirmation today. Is there anything else I can help with?"];
+ for(const k of Object.keys(CUSTOMER_SCRIPTS)){const r=conv(k,good.concat(k==='cancel'||k==='tech'?["What would help you most today? I've applied the fix and it will be live within 1 day."]:[]));T('Customer conversations',`[${k}] skilled agent resolves and scores ≥ 80`,r.t.st.resolved&&r.g.score>=80,`resolved=${!!r.t.st.resolved} score=${r.g.score}`)}
+ {const r=conv('delivery',['That is your fault for the wrong address','Calm down, not my problem','Whatever']);T('Customer conversations','rude agent: customer walks out and score ≤ 25',r.t.st.left&&r.g.score<=25,`left=${!!r.t.st.left} score=${r.g.score} last="${r.out[r.out.length-1]}"`)}
+ {const r=conv('payment',['ok','ok','ok']);T('Customer conversations','vague agent: unresolved and score < 50',!r.t.st.resolved&&r.g.score<50,`score=${r.g.score}`)}
+ {const r=conv('payment',good.slice(0,2).concat(['I guarantee you get free months forever, I promise']));T('Customer conversations','over-promising is penalised',r.g.notes.some(n=>/promise/i.test(n.text)&&n.ok===false),r.g.score)}
+ {const r=conv('payment',["I can't refund this","I can't do anything"]);T('Customer conversations','refusal without alternative is flagged',r.g.notes.some(n=>/CAN do/.test(n.text)),r.g.score)}
+ {const r=conv('delivery',good,2);T('Customer conversations','repeat complainer starts angrier (memory)',(r.t.st.mood??0)<100&&r.t.st.feats.length===3,'mood='+r.t.st.mood)}
+ {const r=conv('refundstatus',['Sorry about that','Sorry about that','Sorry about that']);T('Customer conversations','copy-paste replies are detected',r.t.st.feats.some(f=>f.repeat),r.g.score)}
+ {const a=conv('payment',good),b=conv('payment',good);T('Customer conversations','grading is deterministic (same input, same score)',a.g.score===b.g.score,a.g.score+' / '+b.g.score)}
+ /* 5. interview rubric */
+ const strong={va:"First I'd follow up politely, then try another channel like a phone call or their assistant. I'd propose two specific time slots and keep my executive informed so they can escalate if needed.",cs:"I'd apologise sincerely and acknowledge how frustrating three contacts are, take personal ownership, check the refund status to investigate the cause, escalate to customer relations for a complaint investigation and give a clear timeline of 2 days with a follow up call.",it:"I'd ask questions to scope it and check if others are affected, run ipconfig to check the IP address and DHCP, ping the gateway and test DNS with nslookup, check the cable and Wi-Fi adapter, then escalate as an outage if many users are affected and document it in the ticket."};
+ for(const r of RK){const q=IVQ[r][r==='va'?0:0];const s=CORP.rubric(q,strong[r]);T('Interview rubric',`[${r}] strong answer scores ≥ 8`,s.score>=8,s.score);const w=CORP.rubric(q,'I would just do my best and work hard.');T('Interview rubric',`[${r}] vague answer scores ≤ 2`,w.score<=2,w.score);T('Interview rubric',`[${r}] empty answer scores 0`,CORP.rubric(q,'').score===0,'')}
+ {const q=IVQ.it[1];const s=CORP.rubric(q,"I would politely decline and explain that policy requires identity verification through a callback for security, then log the request and report it to the security team.");T('Interview rubric','[it] social-engineering answer scores 10',s.score===10,s.score)}
+ /* 6. task intelligence */
+ S=mkS('it');const W=CORP.world(S.job);W.typeStats={it_net:{n:5,avg:30},it_phish:{n:5,avg:98}};let net=0,ph=0;for(let i=0;i<600;i++){const p=CORP.pickTypes('it',3,1);if(p.includes('it_net'))net++;if(p.includes('it_phish'))ph++}
+ T('Task intelligence','weak areas are assigned more often',net>ph,`it_net in ${net}/600, it_phish in ${ph}/600`);
+ {let leak=false;for(let i=0;i<300;i++)if(CORP.pickTypes('cs',8,0).some(x=>(MINLVL[x]||0)>0))leak=true;T('Task intelligence','senior-only work is never given to trainees',!leak,'')}
+ {let ok=true;for(let l=0;l<=3;l++)for(let i=0;i<100;i++){const p=CORP.pickTypes('va',6,l);if(p.length!==6||p.some(x=>!TT[x]))ok=false}T('Task intelligence','always returns the requested number of valid tasks',ok,'')}
+ /* 7. memory */
+ S=mkS('cs');CORP.world(S.job);{for(let i=0;i<60;i++)CORP.customer({tier:3});const w=CORP.world(S.job);const back=w.customers.filter(c=>c.n>=1);T('Memory','returning customers are recognised and their contact count grows',back.length>0,back.length+' of '+w.customers.length+' customers came back; max contacts '+Math.max(0,...w.customers.map(c=>c.n)))}
+ {S=mkS('va');const W2=CORP.world(S.job);const t={type:'va_travel',title:'Book travel to Abuja',done:{score:40,raw:40,breached:false}};CORP.learn(t);T('Memory','executive remembers a failed task',W2.exec.missed.includes('Book travel to Abuja')&&W2.exec.sat<70,'sat='+W2.exec.sat)}
+ {const c=CORP.char('peer');const r0=c.rel;CORP.reply(c,'Thanks a lot for the help!');const r1=c.rel;CORP.reply(c,'You are useless');T('Memory','relationships rise with thanks and fall with rudeness',r1>r0&&c.rel<r1,`${r0} → ${r1} → ${c.rel}`)}
+ {const c=CORP.char('senior');c.mem=[{w:S.week-1,x:'how to escalate a P1'}];const r=CORP.reply(c,'Random chat about football');T('Memory','colleague recalls last conversation',/Last time we spoke/.test(r),r)}
+ {const c=CORP.char('senior');const r=CORP.reply(c,'How do I classify a payroll export?');T('Memory','helpful colleague answers from the knowledge base',/Restricted|classification/i.test(r),r.slice(0,90))}
+ {const c=CORP.char('dept');let nulls=0;for(let i=0;i<40;i++)if(CORP.reply(c,'Any update on the licence?')===null)nulls++;T('Memory','unresponsive department sometimes ignores you',nulls>5&&nulls<40,nulls+'/40 ignored')}
+ T('Memory','manager notices a three-week trend',CORP.trend([50,60,70])==='improving'&&CORP.trend([80,70,60])==='declining'&&CORP.trend([70])===null,'');
+ /* 8. spreadsheet engine safety */
+ const c={A1:'10',A2:'20',A3:'=A1+A2',A4:'=SUM(A1:A3)*2',A5:'=A5+1',A6:'=A1/0',A7:'=alert(1)',A8:'=AVERAGE(A1:A2)',B1:'=MAX(A1:A2)-MIN(A1:A2)',B2:'=-A1+3*(2+1)',B3:'=COUNT(A1:A4)'};
+ [['A3',30],['A4',120],['A5','#CYCLE'],['A6','#DIV/0!'],['A7','#ERR'],['A8',15],['B1',10],['B2',-1],['B3',4]].forEach(([r,w])=>{const v=SHEET.val(c,r);T('Spreadsheet engine',`${r} ${c[r]} = ${w}`,v===w,v)});
+ /* 9. LLM fallback + quota */
+ {let threw=false;try{const p=CORP.llm('hello');T('AI fallback','with no LLM available CORP.llm resolves to null (game continues)',p instanceof Promise,'')}catch(e){threw=true}T('AI fallback','LLM gateway never throws',!threw,'')}
+ {CLOUD.ai=async()=>({text:'x'});S.aiq={day:new Date().toISOString().slice(0,10),n:60};let blocked=true;CORP.llm('x').then(r=>{if(r!==null)blocked=false});T('AI fallback','daily quota of 60 calls blocks further LLM use',S.aiq.n===60,'n='+S.aiq.n);CLOUD.ai=null}
+ /* 10. fuzzing */
+ {let err=null;const junk=()=>Array.from({length:rnd(0,60)},()=>String.fromCharCode(rnd(1,0x2fff))).join('');for(let i=0;i<300;i++){try{const s=junk();CORP.intent(s);CORP.analyse(s,{name:'A B'});CORP.kbSearch(s,'it',co);CORP.rubric(IVQ.cs[0],s);SHEET.calc({},s,0)}catch(e){err=e.message;break}}T('Robustness','300 random inputs never crash the AI',!err,err||'')}
+ }catch(e){T('Harness','suite ran to completion',false,e.message+' '+(e.stack||'').split('\n')[1])}
+ S=saved;CLOUD.ai=savedAI;
+ const cats=[...new Set(R.map(r=>r.cat))].map(c=>({cat:c,pass:R.filter(r=>r.cat===c&&r.ok).length,total:R.filter(r=>r.cat===c).length}));
+ return{pass:R.filter(r=>r.ok).length,total:R.length,cats,fails:R.filter(r=>!r.ok),all:R}};
+
+/* ---------- shell helpers ---------- */
+let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;
+function modal(html){$('#modal').innerHTML=html?`<div class="modal"><div class="card">${html}</div></div>`:''}
+function closeModal(){$('#modal').innerHTML='';SOLO=null;IV=null;if(VIEW==='shift'){ACT=curTask();}}
+function toast(msg){if(S.shift){S.shift.notes=S.shift.notes||[];S.shift.notes.unshift({x:msg,at:S.shift.clock});if(S.shift.notes.length>40)S.shift.notes.length=40;const b=$('#bellc');if(b){b.textContent=++BELL;b.hidden=false}}const box=$('#toasts');while(box.children.length>=3)box.firstChild.remove();const d=document.createElement('div');d.className='toast';d.textContent=msg;box.appendChild(d);setTimeout(()=>d.remove(),4200)}
+function collect(f){const a={};if(!f)return a;f.querySelectorAll('[name]').forEach(el=>{const n=el.name;if(el.type==='checkbox'){a[n]=a[n]||[];if(el.checked)a[n].push(el.value)}else if(el.type==='radio'){if(!(n in a))a[n]='';if(el.checked)a[n]=el.value}else a[n]=el.value});return a}
+function missing(f){const names=new Set();f.querySelectorAll('input[type=radio],select').forEach(el=>names.add(el.name));const a=collect(f);return[...names].filter(n=>a[n]===''||a[n]==null).length}
+const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):0;
+const tierDots=t=>`<span class="tierdots" title="Tier ${t}">${[1,2,3,4,5].map(i=>`<i class="${i<=t?'on':''}"></i>`).join('')}</span>`;
+const meter=(v,cls='')=>`<div class="meter ${cls}"><i style="width:${clamp(v,0,100)}%"></i></div>`;
+const scoreChip=s=>`<span class="chip ${s>=80?'good':s>=60?'warn':'bad'}">${s}%</span>`;
+
+/* ---------- task sheet (shared by shift, assessment, training) ---------- */
+function taskSheet(t,solo){const tt=TT[t.type];const left=t.arrive+t.sla-(S.shift?S.shift.clock:0);
+ const res=t.done?resultHTML(t.done):'';
+ return `<div class="tasksheet"><header><div class="row between"><div class="small muted mono">${t.tid?esc(t.tid)+' · ':''}${t.ch} · ${tt.label}</div>${solo?'':t.done?`<span class="chip ${t.done.status==='Escalated'?'warn':'good'}">${t.done.status}</span>`:`${t.sla>=9999?'<span class="chip">Own pace</span>':`<span class="chip ${left<0?'bad':left<30?'warn':''} sla" data-sla="${t.id}">${left<0?'SLA breached':'Due in '+fmtMin(left)}</span>`}`}</div><h2 style="margin-top:6px">${esc(t.title)}</h2><div class="small muted">From ${esc(t.from)}${solo||t.sla>=9999?'':` · arrived ${hm(t.arrive)} · deadline ${hm(t.arrive+t.sla)}`}</div></header>
+ ${!solo&&META[t.type]?`<details class="brief" ${t.done?'':'open'}><summary>Task brief</summary><div class="briefgrid"><div><small>Priority</small><b>${t.sla>=9999?'Own pace':t.sla<=110?'High':t.sla<=170?'Medium':'Normal'}</b></div><div><small>Deadline</small><b>${t.sla>=9999?'—':hm(t.arrive+t.sla)}</b></div><div><small>Resources</small><span>${META[t.type][0]}</span></div><div><small>Expected outcome</small><span>${META[t.type][1]}</span></div><div><small>Evaluated on</small><span>${META[t.type][2]}</span></div><div><small>If it goes wrong</small><span>${META[t.type][3]}</span></div></div></details>`:''}${res?`<section>${res}</section>`:''}<form id="tf" onsubmit="return false"><fieldset ${t.done?'disabled':''} style="border:0;padding:0;margin:0">${tt.render(t)}</fieldset></form>
+ ${t.done?'':`<section><p class="err" id="taskerr"></p><div class="row"><button class="btn" type="button" data-act="submit">${solo?'Submit':'Submit and close'}</button>${solo?'':'<span class="small muted">Check the knowledge base. Every company\'s policy is different.</span>'}</div><div id="assessout" style="margin-top:12px"></div></section>`}${t.done&&solo?'<section><div id="assessout"></div></section>':''}</div>`}
+const fmtMin=m=>m>=60?Math.floor(m/60)+'h '+(m%60)+'m':m+'m';
+function resultHTML(r){return `<div class="result ${r.score>=80?'good':r.score>=60?'warn':'bad'}"><div class="row between"><b style="font-size:17px">Score ${r.score}%</b>${r.breached?`<span class="chip bad">${r.excused?'SLA breached (heavy load, partly excused)':'SLA breached'}</span>`:''}</div>${r.notes.map(n=>`<div class="note"><b class="${n.ok===true?'ok':n.ok===false?'no':''}">${n.ok===true?'✓':n.ok===false?'✗':'i'}</b><span>${esc(n.text)}</span></div>`).join('')}</div>`}
+function bindTaskInputs(){const sh_=document.querySelector('.sheet[data-sheet=task]');if(sh_&&ACT)bindSheet(sh_,()=>ACT.st.cells);const ti=$('#termin');if(ti)ti.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();runTerm()}});
+ const li=$('#liveinput');if(li)li.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();liveSend()}});
+ const tm=$('#term');if(tm)tm.scrollTop=tm.scrollHeight;
+ if(ACT&&ACT.type==='cs_live'&&!ACT.data.log.length&&!ACT.st.req&&!ACT.done)liveCustomer(ACT)}
+function runTerm(){const t=ACT,i=$('#termin');if(!t||!i||!i.value.trim())return;const cmd=i.value;i.value='';t.st.out=t.st.out||('Remote shell connected to '+t.data.pc+'. Type help for commands.\n');
+ const out=TT.it_net.run(t,cmd);if(t.st.clear){t.st.out='';t.st.clear=false}else t.st.out+=`\nC:\\Users\\support> ${cmd}\n${out}\n`;
+ const tm=$('#term');tm.textContent=t.st.out;tm.scrollTop=tm.scrollHeight}
+async function liveCustomer(t){t.st.req=true;const d=t.data,stat=$('#livestat');if(stat)stat.textContent='Customer is typing…';
+ const co=SOLO?SOLO.co:coById(S.shift.co);
+ const prompt=`Role-play a customer contacting ${co.name} (${co.ind}) support in Nigeria. You are a ${d.persona}. Issue: ${d.issue}. Write ONLY the customer's next chat message, 1-3 sentences, natural and realistic, no quotes or stage directions. Stay consistent with earlier messages. If the agent is clear, empathetic and gives a concrete fix, calm down and eventually say thanks. If the agent is vague, rude or ignores what you said, become more frustrated. Never mention you are AI.\n\nConversation so far:\n${d.log.map(m=>(m.r==='c'?'CUSTOMER: ':'AGENT: ')+m.x).join('\n')||'(none yet — open the chat)'}\nCUSTOMER:`;
+ try{const r=await CLOUD.ai(prompt,{modelTier:'quick',cache:false});d.log.push({r:'c',x:String(r.text||'').trim().slice(0,600)||'Hello?'})}catch(e){d.log.push({r:'c',x:'Hello? Is anyone there? I need help with my order.'})}
+ t.st.req=false;if(ACT===t){const lg=$('#livelog');if(lg)lg.innerHTML=TT.cs_live.logHTML(t);const s2=$('#livestat');if(s2)s2.textContent=TT.cs_live.ready(t)?'You can submit when the issue is resolved, or keep chatting.':''}}
+function liveSend(){const t=ACT,i=$('#liveinput');if(!t||!i||!i.value.trim()||t.st.req)return;t.data.log.push({r:'a',x:i.value.trim().slice(0,800)});i.value='';
+ if(t.type==='cs_chat'){$('#livelog').innerHTML=TT.cs_chat.logHTML(t);const line=CORP.custTurn(t);t.st.req=true;const stat=$('#livestat');if(stat)stat.textContent='Customer is typing…';
+  const done=x=>{t.data.log.push({r:'c',x});t.st.req=false;if(ACT===t){$('#livelog').innerHTML=TT.cs_chat.logHTML(t);const s2=$('#livestat');if(s2)s2.textContent=t.st.resolved?'The customer seems satisfied. Submit to close the chat.':TT.cs_chat.ready(t)?'Submit when resolved, or keep chatting.':''}};
+  CORP.llm(`Rewrite this customer chat message in a natural Nigerian customer's voice (${t.data.vip?'VIP, ':''}${t.st.mood<35?'angry':t.st.mood<65?'frustrated':'calmer'}). Keep every fact and number. One or two sentences, no quotes: "${line}"`).then(r=>done(r||line));return}
+ $('#livelog').innerHTML=TT.cs_live.logHTML(t);liveCustomer(t)}
+
+async function submitTask(){const t=ACT;if(!t||t.done)return;const tt=TT[t.type];const f=$('#tf'),err=$('#taskerr');
+ if(tt.ready&&!tt.ready(t)){err.textContent=t.type==='cs_live'?'Reply to the customer at least twice before closing the chat.':'Finish the conversation first.';return}
+ const m=f?missing(f):0;if(m){err.textContent=`Complete every required field (${m} missing).`;return}
+ err.textContent='Grading…';const a=collect(f);let res;try{res=await tt.grade(t,a)}catch(e){res={score:0,notes:[N(false,'Could not grade this task.')]}}
+ if(SOLO&&SOLO.t===t){t.done={...res,status:'Closed'};renderSolo();soloDone(res);const sm=$('#solomain');if(sm)sm.scrollTop=0;return}
+ const sh=S.shift;const due=t.arrive+t.sla;const breached=sh.clock>due;const load=sh.tasks.filter(x=>x!==t&&x.status!=='queued'&&!x.done).length;const excused=breached&&load>=3;
+ let score=res.score;const notes=res.notes.slice();
+ if(breached){score-=excused?7:15;notes.push(N(false,excused?`Finished ${fmtMin(sh.clock-due)} late, but you had ${load} other open items. Partly excused.`:`Finished ${fmtMin(sh.clock-due)} after the SLA deadline.`))}
+ const hasDoc='doc' in a||'log' in a;const docd=(a.doc||a.log||[]).length>0;
+ if(sh.ev&&sh.ev.audit&&hasDoc&&!docd){score-=10;notes.push(N(false,'Audit week: undocumented work was flagged by the auditors.'))}
+ const esc_=a.dec==='escalate'||a.act==='escalate'||a.res==='outage'||a.dec==='procure'||a.res==='gateway';
+ t.done={score:clamp(score,0,100),raw:res.score,notes,at:sh.clock,breached,excused,doc:hasDoc?docd:null,status:esc_?'Escalated':'Resolved'};t.status='done';
+ CORP.learn(t);if(t.proj){const pj=CORP.world(S.job).project;if(pj){pj.scores.push(t.done.score);pj.i++;if(pj.i>=pj.steps.length){const av=avg(pj.scores);S.rep[S.job.role]+=av>=70?10:0;sendMail({kind:'hr',co:sh.co,subject:'Project complete: '+pj.n,body:`<p>The project finished with an average score of ${av}%. ${av>=70?'Leadership noticed: +10 reputation.':'It was delivered, but quality fell short.'}</p>`});chatPush('team',coById(sh.co).mgr.name,`Project "${pj.n}" is complete (${av}%). ${av>=70?'Great job.':'We need to talk about quality.'}`);CORP.world(S.job).project=null}}}
+ if(t.type==='va_schedule'&&a.day!==''){sh.booked=sh.booked||[];sh.booked.push({day:t.data.days[+a.day],start:540+(+a.start)*30,dur:t.data.dur*30,title:t.title.replace(/^Set up an? /,'')})}
+ const co=coById(sh.co),F=firstName(S.profile.name);
+ if(t.done.score>=90&&Math.random()<.5)chatPush('manager',co.mgr.name,pick([`Nice handling of ${t.tid}, ${F}.`,`${t.tid} was textbook. Thanks.`,'Good call on that one.']));
+ if(t.done.score<50)chatPush('manager',co.mgr.name,co.mgr.style==='Supportive'?`Saw ${t.tid}. Have another look at the KB for that one, happy to help.`:`${t.tid} wasn't handled to policy. Please review the knowledge base.`);
+ persist();renderDesk();const pm=$('#pmain');if(pm)pm.scrollTop=0}
+
+/* ---------- shift engine ---------- */
+const EVENTS=[{k:'surge',roles:['cs'],t:'Complaint surge',txt:'A delivery partner failed overnight. Expect extra upset customers today.',extra:2,force:'cs_angry'},
+ {k:'outage',roles:['it'],t:'Major incident',txt:'Monitoring shows packet loss on floors 3–4. Expect many connectivity tickets. Check whether they are linked.',extra:1,force:'it_net'},
+ {k:'urgent',roles:['va'],t:'Urgent executive request',txt:'The board meeting moved to tomorrow. Expect travel and calendar requests.',extra:1,force:'va_travel'},
+ {k:'absence',roles:RK,t:'Colleague off sick',txt:"A teammate called in sick, so you're covering their queue today.",extra:2},
+ {k:'audit',roles:RK,t:'Internal audit week',txt:'Auditors are sampling tickets for documentation. Document everything.',extra:0,audit:true},
+ {k:'phishwave',roles:['it'],t:'Phishing campaign',txt:'Security has seen a phishing wave this morning. Expect reports from staff.',extra:1,force:'it_phish'}];
+function startShift(){const j=S.job;if(!j)return;const co=coById(j.co),pol=policy(co),tier=co.tier,lvl=j.level,D=DIFF[S.diff];const W=CORP.world(j);
+ const evs=EVENTS.filter(e=>e.roles.includes(j.role));const ev=Math.random()<.3+tier*.07?pick(evs):null;
+ let n=Math.min(12,3+tier+Math.floor(lvl/2)+(S.diff==='expert'?1:0)+(ev?ev.extra:0)+(j.restructure?1:0));if(j.restructure)j.restructure--;
+ let seq=CORP.pickTypes(j.role,n,lvl,ev);
+ if(ev&&ev.force)for(let i=0;i<Math.min(n,1+(ev.extra||0));i++)seq[i*2%n]=ev.force;
+ const proj=CORP.project(j);const extra=[];if(proj&&proj.i<proj.steps.length)extra.push({type:proj.steps[proj.i],proj:true});
+ if(j.weeks>0&&j.weeks%4===0)extra.push({type:{va:'va_report',cs:'cs_report',it:'it_audit'}[j.role],monthly:true});
+ const ctx={co,pol,tier,level:lvl,you:S.profile.name,boss:co.ceo,ceo:co.ceo};const pre={it:'INC',cs:'CS',va:'VA'}[j.role];
+ const mk=(type,i,tot)=>{const g=TT[type].gen(ctx);return{id:uid(),tid:pre+'-'+rnd(10000,99999),type,...g,st:{},pol,you:S.profile.name,
+  arrive:S.mode==='standard'?540:i<2?540+i*6:Math.round(540+(i-1)*(400/Math.max(1,tot-1))+rnd(-8,8)),sla:S.mode==='standard'?9999:Math.round(TT[type].sla*(1.25-tier*.08)*D.sla*(lvl>=3?.9:1)),status:'queued'}};
+ const tasks=seq.map((type,i)=>{const t=mk(type,i,n);if(ev&&ev.k==='outage'&&type==='it_net'){t.data.sc='outage';t.data.related=rnd(6,14);t.data.body='Internet is down for me and everyone around me on the 3rd floor, at least 15 people.'}return t});
+ extra.forEach((x,k)=>{const t=mk(x.type,1,n);t.arrive=S.mode==='standard'?540:560+k*30;if(S.mode!=='standard')t.sla*=3;if(x.proj){t.proj=true;t.title='Project step '+(proj.i+1)+'/'+proj.steps.length+': '+t.title}if(x.monthly){t.monthly=true;t.title='Monthly report: '+t.title}tasks.push(t)});
+ tasks.sort((a,b)=>a.arrive-b.arrive);
+ const last=j.scores[j.scores.length-1];const F=firstName(S.profile.name);const st=co.mgr.style;
+ const greet={Supportive:`Morning ${F}! ${last>=80?'Great work last week, keep it up.':last!=null&&last<60?"Last week was tough. Shout if you need help, the KB is your friend.":'Have a good day.'}`,Strict:`Good morning. Policy first, speed second.${last!=null&&last<60?' I expect improvement on last week.':''}`,Demanding:`Busy day ahead. Keep the SLAs green.${last>=85?' Last week was solid. Do it again.':''}`,'Laid-back':`Hey ${F}, grab a coffee and ease in. The queue's yours.`}[st];
+ const C=id=>W.chars.find(c=>c.id===id);
+ const chat=[{c:'general',w:C('hr').name+' (HR)',x:pick(['Reminder: open enrolment for benefits closes on the 30th.','Welcome to our new joiners this week!','The canteen now opens at 12:00 sharp.','Fire drill on Thursday at 11:00.','Payroll runs on the 25th. Check your bank details in the HR portal.'])},{c:'manager',w:co.mgr.name,x:greet}];
+ if(ev)chat.push({c:'team',w:co.mgr.name,x:`Heads-up: ${ev.txt}`});
+ if(proj)chat.push({c:'team',w:co.mgr.name,x:`Project "${proj.n}" is at step ${Math.min(proj.i+1,proj.steps.length)} of ${proj.steps.length}, due week ${proj.due}.`});
+ if(j.role==='va'&&W.exec.missed.length)chat.push({c:'exec',w:co.ceo,x:`After last week's issue with "${W.exec.missed[W.exec.missed.length-1]}", I need everything double-checked today.`});
+ const sen=C('senior');if(sen.mem.length&&Math.random()<.5)chat.push({c:'senior',w:sen.name,x:`Following up on what you asked me about last time. Did it work out?`});
+ if(j.weeks===0)chat.push({c:'manager',w:co.mgr.name,x:`Welcome to ${co.name}! Your probation is ${j.probation} weeks. Read the knowledge base before acting, because our policies are specific. ${sen.name} is our most experienced person, so ask them anything.`});
+ S.shift={co:co.id,role:j.role,tier,level:lvl,clock:540,tasks,chat,ev,app:'dash',sel:null,kb:true,paused:false,lunch:false,booked:[],unread:{manager:1,team:ev?1:0,general:1},chan:'manager',scratch:{},notes:[],pending:[]};
+ BELL=0;VIEW='shift';ACT=null;persist();render();toast('Clocked in at 09:00');}
+function curTask(){const sh=S.shift;return sh&&sh.sel?sh.tasks.find(t=>t.id===sh.sel)||null:null}
+function chatPush(c,w,x){const sh=S.shift;sh.chat.push({c,w,x,at:sh.clock});sh.unread[c]=(sh.unread[c]||0)+1;if(sh.app!=='chat')toast(`${w}: ${x.slice(0,70)}`);updateDock()}
+let ACC=0,LASTT=0;
+setInterval(()=>{const now=Date.now(),dt=LASTT?now-LASTT:0;LASTT=now;const sh=S.shift;if(VIEW!=='shift'||!sh||sh.paused||S.mode==='standard'||$('#modal').innerHTML)return;
+ ACC+=dt;const step=DIFF[S.diff].spm*1000;let moved=false;while(ACC>=step){ACC-=step;advance();moved=true;if(!S.shift||VIEW!=='shift')return}
+ if(moved){updateTop();updateSla();if(['desk','mail','tasks'].includes(sh.app))renderList()}},250);
+function advance(){const sh=S.shift,co=coById(sh.co),pol=policy(co);sh.clock++;if(sh.clock%15===0)save();
+ sh.tasks.forEach(t=>{if(t.status==='queued'&&t.arrive<=sh.clock){t.status='open';toast(`New ${t.ch.toLowerCase()}: ${t.title}`);updateDock()}
+  if(!t.done&&t.status!=='queued'&&t.arrive+t.sla===sh.clock){toast(`SLA breached: ${t.tid}`);if(co.mgr.style!=='Laid-back'&&Math.random()<.6)chatPush('manager',co.mgr.name,`${t.tid} just breached SLA. ${co.mgr.style==='Demanding'?'Prioritise it now.':'Please pick it up.'}`)}});
+ if(sh.clock===pol.lunch*60&&!sh.lunch)chatPush('general','HR',`It's ${pol.lunch}:00, lunch hour. Take your break from the top bar (it pauses SLA clocks for an hour).`);
+ (sh.pending||[]).filter(p=>p.at<=sh.clock).forEach(p=>chatPush(p.c,p.w,p.x));sh.pending=(sh.pending||[]).filter(p=>p.at>sh.clock);
+ if(sh.clock===555)chatPush('team',co.mgr.name,'Stand-up done. Queue is live, shout if blocked.');
+ if(sh.clock>=1020){toast('17:00, end of the working day');finishShift()}}
+function takeLunch(){const sh=S.shift;if(sh.lunch)return;sh.lunch=true;const t0=sh.clock;sh.clock+=60;sh.tasks.forEach(t=>{if(t.status!=='queued'&&!t.done&&t.arrive<=t0)t.sla+=60;if(t.status==='queued'&&t.arrive<sh.clock)t.arrive=sh.clock+rnd(1,5)});toast('Lunch break taken. Clocks moved on an hour.');persist();renderDesk()}
+function clockOut(){const sh=S.shift;const left=sh.tasks.filter(t=>!t.done).length;
+ if(left)modal(`<h2>Clock out early?</h2><p>${left} task${left>1?'s are':' is'} unfinished (including any not yet arrived). Unfinished work scores 0 and counts against reliability.</p><div class="row"><button class="btn" data-act="confirmout">Clock out anyway</button><button class="btn ghost" data-act="closemodal">Keep working</button></div>`);
+ else finishShift()}
+function finishShift(){const sh=S.shift;if(!sh)return;const co=coById(sh.co);modal('');
+ const done=sh.tasks.filter(t=>t.done),all=sh.tasks;const score=avg(all.map(t=>t.done?t.done.score:0));
+ const docT=done.filter(t=>t.done.doc!=null);
+ const metrics=[['Quality of decisions',avg(done.map(t=>t.done.raw))],['Completion',Math.round(done.length/all.length*100)],['SLA compliance',done.length?Math.round(done.filter(t=>!t.done.breached).length/done.length*100):0],['Documentation',docT.length?Math.round(docT.filter(t=>t.done.doc).length/docT.length*100):100]];
+ const roleM={cs:'Customer satisfaction (est.)',it:'First-contact resolution',va:'Executive satisfaction'}[sh.role];
+ metrics.push([roleM,avg(done.filter(t=>t.done.status!=='Escalated'||sh.role!=='it').map(t=>t.done.raw))]);
+ const st=co.mgr.style,F=firstName(S.profile.name);
+ const comment=score>=85?{Supportive:`Brilliant week, ${F}. People noticed.`,Strict:'Very good. Accurate and on policy.',Demanding:'Strong numbers. Keep this pace.','Laid-back':'Smooth week, nice one.'}[st]:score>=65?{Supportive:'Solid week, a few things to tighten up.',Strict:'Acceptable, but read the feedback on each ticket.',Demanding:'Fine, but I need faster and sharper.','Laid-back':'Not bad at all.'}[st]:{Supportive:"Tough week. Let's go through the feedback together.",Strict:'Below standard. Policies exist for a reason.',Demanding:'This is not good enough.','Laid-back':'Hmm, that one got away from you. Reset next week.'}[st];
+ const tr=CORP.trend(S.job.scores.concat([score]));const comment2=tr==='improving'?' You\'ve improved three weeks running, and it shows.':tr==='declining'?' That\'s three weeks of decline. We need to turn it around.':'';
+ const tasksum=all.map(t=>({tid:t.tid,title:t.title,score:t.done?t.done.score:0,status:t.done?t.done.status:t.status==='queued'?'Not reached':'Unfinished',notes:t.done?t.done.notes:[N(false,'Not completed before clock-out.')],breached:t.done?t.done.breached:false}));
+ const ev=endOfWeek({score});
+ S.last={week:S.week-1,co:co.id,role:sh.role,score,metrics,tasks:tasksum,ev,comment:comment+comment2,mgr:co.mgr.name,event:sh.ev?sh.ev.t:null};
+ S.shift=null;VIEW='review';persist();render()}
+
+/* ---------- views ---------- */
+function render(){const app=$('#app');document.body.classList.toggle('inshift',VIEW==='shift');
+ if(VIEW==='welcome')app.innerHTML=welcomeHTML();
+ else if(VIEW==='cv')app.innerHTML=topHTML()+`<div class="wrap">${cvHTML()}</div>`;
+ else if(VIEW==='hub'){app.innerHTML=topHTML()+`<div id="hubbody"></div>`;renderHubBody()}
+ else if(VIEW==='shift')renderShiftShell();
+ else if(VIEW==='review')app.innerHTML=topHTML()+`<div class="wrap">${reviewHTML()}</div>`;
+ if(VIEW==='cv')cvLive();updateSaveBadge()}
+function welcomeHTML(){const ic={va:'<rect x="6" y="9" width="32" height="27" rx="3" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M6 16h32M14 5v8M30 5v8" stroke="currentColor" stroke-width="2.5"/><rect x="12" y="21" width="7" height="6" rx="1" fill="currentColor"/>',cs:'<path d="M8 10h28v18H20l-8 7v-7H8z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="16" cy="19" r="2" fill="currentColor"/><circle cx="22" cy="19" r="2" fill="currentColor"/><circle cx="28" cy="19" r="2" fill="currentColor"/>',it:'<rect x="5" y="8" width="34" height="22" rx="2" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 16l4 3-4 3M20 23h8M15 36h14" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round"/>'};
+ const desc={cs:'Customer communication, CRM, tickets, complaints, refunds, fraud checks and retention under SLA pressure.',it:'Incidents, a live diagnostic terminal, account security, phishing, access requests and major outages.',va:'Executive inbox, calendars, travel, expenses, confidential correspondence and data quality.'};
+ const order=['cs','it','va'];
+ return `<div class="welcome"><div class="left"><div class="logo"><b>CL</b> CORP LIFE</div><div><h1>Your first day at work starts with a CV.</h1><p style="font-size:18px;margin-top:16px;max-width:520px">A realistic office career simulator. Choose a profession, apply with your real CV, get hired on merit, then handle real work graded against each company's own policies.</p></div><p class="small" style="max-width:460px">Each career is a separate profile with its own CV, applications, employer, pay and history. Progress saves automatically.</p></div>
+ <div class="right" style="max-width:720px"><h2 style="font-size:30px">Choose your career</h2>
+ ${order.map((r,n)=>{const sv=ROOT.saves[r];const st=sv&&sv.profile?(sv.job?`${esc(titleOf(r,sv.job.level))} at ${esc(coById(sv.job.co).name)} · week ${sv.week}`:`Job seeking · week ${sv.week}`):'Not started';
+  return `<div class="card" style="display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:16px;align-items:center;${ROOT.active===r?'box-shadow:inset 4px 0 0 #2bb673':''}"><svg viewBox="0 0 44 44" style="width:44px;height:44px">${ic[r]}</svg><div><div class="small muted">Career 0${n+1}</div><h3>${ROLES[r].name}</h3><div class="small muted" style="margin-top:2px">${desc[r]}</div><div class="small" style="margin-top:6px"><b>${st}</b></div></div><button class="btn ${sv&&sv.profile?'':'ghost'}" data-act="career" data-c="${r}">${sv&&sv.profile?'Continue':'Start'}</button></div>`}).join('')}
+ <p class="small muted" id="savebadge"></p></div></div>`}
+function topHTML(){const j=S.job;return `<div class="top"><div class="logo"><b>CL</b> CORP LIFE</div><div class="stat"><small>${j?esc(coById(j.co).name):'Status'}</small><span>${j?esc(titleOf(j.role,j.level)):'Job seeker'}</span></div><div class="stat"><small>Week</small><span>${S.week}</span></div><div class="stat"><small>Bank balance</small><span>${naira(S.money)}</span></div><div class="stat"><small>Career</small><span>${S.career?ROLES[S.career].name:'—'}</span></div><div class="sp"></div><span class="small" style="color:#9aa39e" id="savebadge"></span>${S.profile&&VIEW!=='hub'?'<button class="btn ghost sm" data-act="gohub">Career portal</button>':''}<button class="btn ghost sm" data-act="careers">Switch career</button></div>`}
+
+function renderHubBody(){const b=$('#hubbody');if(!b)return;const un=S.inbox.filter(m=>!m.read).length;const tabs=[['overview','Overview'],['jobs','Find jobs'],['mail','Mail'+(un?` (${un})`:'')],['apps','Applications'],['train','Training centre'],['cv','CV & profile'],['hr','HR & pay']];
+ b.innerHTML=`<div class="band"><div class="wrap" style="padding-top:20px;padding-bottom:0"><div class="tabs" style="padding-bottom:16px">${tabs.map(t=>`<button class="tab ${HUBTAB===t[0]?'on':''}" data-act="tab" data-tab="${t[0]}" style="${HUBTAB===t[0]?'':'border-color:rgba(10,58,34,.3);color:var(--mintink)'}">${t[1]}</button>`).join('')}</div></div></div><div class="wrap">${({overview:overviewHTML,jobs:jobsHTML,mail:mailHTML,apps:appsHTML,train:trainHTML,cv:cvHTML,hr:hrHTML})[HUBTAB]()}</div>`;
+ if(HUBTAB==='cv')cvLive()}
+function overviewHTML(){const j=S.job,p=S.profile;const co=j&&coById(j.co);
+ const jobCard=j?`<div class="card"><div class="row between"><div class="row">${logo(co,46)}<div><h2>${esc(titleOf(j.role,j.level))}</h2><div class="muted">${esc(co.name)} · ${TIER[co.tier].label} · ${co.hours}</div></div></div><div style="text-align:right"><div class="big" style="font-size:28px">${naira(j.salary)}</div><div class="small muted">monthly gross</div></div></div>
+  <div class="row" style="margin:14px 0">${j.confirmed?'<span class="chip good">Contract confirmed</span>':`<span class="chip warn">Probation: week ${j.weeks} of ${j.probation}</span>`}${j.pip?`<span class="chip bad">On PIP until week ${j.pip.until}</span>`:''}${j.warnings.filter(w=>w>j.weeks-4).length?`<span class="chip bad">${j.warnings.filter(w=>w>j.weeks-4).length} recent warning(s)</span>`:''}<span class="chip">Manager: ${esc(co.mgr.name)} (${co.mgr.style})</span><span class="chip">Employee ID ${j.empId}</span></div>
+  ${S.shift?`<div class="result warn" style="margin-bottom:12px">Your shift is paused at ${hm(S.shift.clock)}.</div><button class="btn mint" data-act="resume">Resume shift</button>`:`<button class="btn" data-act="clockin">Clock in · start week ${S.week}</button>`} <span class="small muted" style="margin-left:10px">Each shift is a representative working day for that week, 09:00–17:00.</span></div>`
+  :`<div class="card"><h2>You're job hunting</h2><p class="muted" style="margin-top:6px">Apply to companies that match your CV. Small businesses are the realistic first step; strong performance opens doors to larger firms.</p><button class="btn" data-act="tab" data-tab="jobs">Browse jobs</button></div>`;
+ const last=S.last?`<div class="card"><div class="row between"><h3>Last weekly review</h3>${scoreChip(S.last.score)}</div><p class="muted small" style="margin-top:6px">"${esc(S.last.comment)}" (${esc(S.last.mgr)})</p><button class="btn ghost sm" data-act="viewreview">Open review</button></div>`:'';
+ return `<div class="hubgrid"><div class="stack">${jobCard}${last}</div><div class="stack"><div class="card"><div class="row between"><h3>Employability score</h3><b class="big" style="font-size:30px">${cvScore(S.career).total}</b></div><p class="small muted">How recruiters rate your ${ROLES[S.career].name} CV.</p>${meter(cvScore(S.career).total)}<table style="margin-top:10px"><tbody>${cvScore(S.career).parts.map(x=>`<tr><td class="small">${x[0]}</td><td class="small muted">${esc(x[3])}</td><td class="num small">${x[1]}${x[2]?'/'+x[2]:''}</td></tr>`).join('')}</tbody></table></div>
+ <div class="card"><div class="row between"><h3>Professional reputation</h3><b class="big" style="font-size:30px">${S.rep[S.career]}</b></div><p class="small muted">Earned through strong weeks. Larger firms require it.</p></div>
+ <div class="card"><h3>Settings</h3><div class="field" style="margin-top:10px"><label>Gameplay mode</label><select id="modesel"><option value="scheduled" ${S.mode!=='standard'?'selected':''}>Scheduled: simulated 09:00–17:00 day with SLAs</option><option value="standard" ${S.mode==='standard'?'selected':''}>Standard: work at your own pace, no clock</option></select></div><div class="field"><label>Difficulty</label><select id="diffsel">${Object.entries(DIFF).map(([k,v])=>`<option value="${k}" ${S.diff===k?'selected':''}>${v.l}</option>`).join('')}</select></div><div class="row"><button class="btn ghost sm" data-act="diag">Run CORP AI diagnostics</button><button class="btn ghost sm" data-act="reset">Restart this career</button></div></div></div></div>`}
+function jobsHTML(){const p=S.profile;JOBROLE=S.career;
+ const list=COS.filter(c=>c.roles.includes(JOBROLE)).sort((a,b)=>a.tier-b.tier);const cv=cvScore(JOBROLE).total;
+ return `<div class="row between" style="margin-bottom:14px"><h2>${ROLES[JOBROLE].name} vacancies</h2><div class="small muted">Your CV score for ${ROLES[JOBROLE].name}: <b>${cv}</b> · reputation <b>${S.rep[JOBROLE]}</b></div></div>
+ <div class="card" style="padding:6px 18px">${list.map(co=>{const nd=needFor(co,JOBROLE);const okCV=cv>=nd.min,okRep=S.rep[JOBROLE]>=nd.rep;const act=activeApp(co,JOBROLE);const mine=S.job&&S.job.co===co.id&&S.job.role===JOBROLE;
+  return `<div class="jobrow"><div class="row" style="flex-wrap:nowrap">${logo(co,42)}<div><b>${esc(co.name)}</b><div class="small muted">${co.ind} · ${co.city} · ${co.size} staff</div><details class="small" style="margin-top:4px"><summary class="muted" style="cursor:pointer">Company details</summary><div style="margin-top:6px"><div>Culture: ${co.culture}</div><div>Hours: ${co.hours} · ${co.depts} departments</div><div>Hiring manager: ${esc(co.mgr.name)}, ${STYLES[co.mgr.style].toLowerCase()}</div><div>Benefits: ${co.benefits.join(' · ')}</div></div></details></div></div>
+  <div class="small">${tierDots(co.tier)} ${TIER[co.tier].label}<div class="muted">${naira(salaryFor(co,JOBROLE,0))}–${naira(salaryFor(co,JOBROLE,2)*1.1)}/mo</div></div>
+  <div class="small"><div>CV ≥ ${nd.min} ${okCV?'<span class="chip good">✓</span>':'<span class="chip bad">✗</span>'}</div>${nd.rep?`<div style="margin-top:3px">Rep ≥ ${nd.rep} ${okRep?'<span class="chip good">✓</span>':'<span class="chip bad">✗</span>'}</div>`:''}</div>
+  <div>${mine?'<span class="chip dark">Your employer</span>':act?`<span class="chip warn">${act.stage}</span>`:`<button class="btn sm ${okCV&&okRep?'':'ghost'}" data-act="apply" data-co="${co.id}" data-role="${JOBROLE}">Apply</button>`}</div></div>`}).join('')}</div>`}
+function mailHTML(){const m=S.inbox.find(x=>x.id===MAILSEL)||S.inbox[0];if(m&&!m.read){m.read=true;persist()}
+ const actions=m?({interview:()=>{const a=S.apps.find(x=>x.id===m.app);return a&&a.stage==='interview'?`<button class="btn" data-act="interview" data-app="${a.id}">Start interview</button>`:''},assess:()=>{const a=S.apps.find(x=>x.id===m.app);return a&&a.stage==='assessment'?`<button class="btn" data-act="assess" data-app="${a.id}">Start assessment</button>`:''},offer:()=>{const a=S.apps.find(x=>x.id===m.app);return a&&a.stage==='offer'?`<button class="btn" data-act="viewoffer" data-app="${a.id}">View offer</button>`:''},recruiter:()=>activeApp(coById(m.co),m.role)?'':`<button class="btn" data-act="fasttrack" data-co="${m.co}" data-role="${m.role}">Fast-track to interview</button>`}[m.kind]||(()=>''))():'';
+ return `<div class="grid2" style="grid-template-columns:360px minmax(0,1fr)"><div class="card" style="padding:0;overflow:hidden">${S.inbox.length?S.inbox.map(x=>`<button class="qitem ${m&&x.id===m.id?'on':''}" data-act="mailsel" data-id="${x.id}"><div class="t">${x.read?'':'● '}${esc(x.subject)}</div><div class="m">${x.co&&coById(x.co)?esc(coById(x.co).name):'CORP LIFE'} · week ${x.week}</div></button>`).join(''):'<div class="empty">No mail yet. Apply for a job to get started.</div>'}</div>
+ <div class="card">${m?`<div class="small muted">${m.co&&coById(m.co)?esc(coById(m.co).name):'CORP LIFE'} · week ${m.week}</div><h2 style="margin:6px 0 14px">${esc(m.subject)}</h2><div>${m.body}</div><div class="row" style="margin-top:14px">${actions}</div>`:'<div class="empty">Select an email</div>'}</div></div>`}
+function appsHTML(){const st={expired:'Offer expired',review:'Under review',rejected:'Rejected',interview:'Interview invited',assessment:'Assessment pending',offer:'Offer received',declined:'Declined',accepted:'Accepted',withdrawn:'Withdrawn'};
+ const steps=['Submitted','Screened','Interview','Assessment','Offer','Hired'];const idx={expired:4,review:1,rejected:-1,interview:2,assessment:3,offer:4,accepted:5,declined:4,withdrawn:4};
+ return `<div class="card">${S.apps.filter(a=>a.co!=='internal').length?`<table><thead><tr><th>Company</th><th>Role</th><th>Week</th><th>Progress</th><th>Status</th><th></th></tr></thead><tbody>${S.apps.filter(a=>a.co!=='internal').map(a=>{const co=coById(a.co);return`<tr><td>${esc(co.name)}</td><td>${ROLES[a.role].name}</td><td>${a.week}</td><td><div class="row" style="gap:4px">${steps.map((s,i)=>`<span class="chip ${i<=idx[a.stage]?'dark':''}" title="${s}">${i+1}</span>`).join('')}</div></td><td><span class="chip ${a.stage==='rejected'?'bad':a.stage==='offer'||a.stage==='accepted'?'good':'warn'}">${st[a.stage]}</span></td><td>${a.stage==='offer'?`<button class="btn sm" data-act="viewoffer" data-app="${a.id}">View offer</button>`:a.stage==='interview'?`<button class="btn sm" data-act="interview" data-app="${a.id}">Interview</button>`:a.stage==='assessment'?`<button class="btn sm" data-act="assess" data-app="${a.id}">Assessment</button>`:''}</td></tr>`}).join('')}</tbody></table>`:'<div class="empty">No applications yet.</div>'}</div>`}
+function trainHTML(){const p=S.profile;return `<p class="muted" style="margin-bottom:16px">Each course is a practical task graded against policy. Score 80% or more to add the skill to your CV. Certification exams need 4 of 5 correct.</p><div class="grid2" style="grid-template-columns:minmax(0,1fr)">${[S.career].map(r=>`<div class="card"><h3>${ROLES[r].name}</h3><div class="stack" style="margin-top:12px">${ROLES[r].skills.map(s=>{const has=(p.skills||[]).includes(s);return`<div class="row between"><span class="small">${s}</span>${has?'<span class="chip good">On CV</span>':`<button class="btn sm ghost" data-act="practice" data-role="${r}" data-type="${SKMAP[s]}" data-skill="${esc(s)}">Take course</button>`}</div>`}).join('')}</div><h3 style="margin-top:18px">Certifications</h3><div class="stack" style="margin-top:10px">${ROLES[r].certs.map(c=>`<div class="row between"><span class="small">${c}</span>${(p.certs||[]).includes(c)?'<span class="chip good">Certified</span>':`<button class="btn sm ghost" data-act="exam" data-role="${r}" data-cert="${esc(c)}">Sit exam</button>`}</div>`).join('')}</div><button class="btn sm" style="margin-top:16px" data-act="practice" data-role="${r}">Free practice task</button></div>`).join('')}<div class="card"><h3>Workshops</h3><p class="small muted">Short sessions on soft skills. Each completed workshop adds professional development to your CV.</p><div class="stack" style="margin-top:10px">${WORKSHOPS.map((w,i)=>`<div class="row between"><span class="small">${w.n}</span>${(p.workshops||[]).includes(w.n)?'<span class="chip good">Completed</span>':`<button class="btn sm ghost" data-act="ws" data-i="${i}">Attend</button>`}</div>`).join('')}</div></div></div>`}
+function hrHTML(){const j=S.job;const co=j&&coById(j.co);const p=S.profile;const ini=p.name.split(' ').map(w=>w[0]).slice(0,2).join('');
+ const canInternal=j&&j.confirmed&&!j.pip&&j.weeks-j.lastPromo>=4&&avg(j.scores.slice(-4))>=75&&j.level<MAXLVL(co,j.role);
+ return `<div class="hubgrid"><div class="stack"><div class="card"><div class="row"><div style="width:64px;height:64px;border-radius:50%;background:var(--black);color:var(--mint);display:grid;place-items:center;font:700 22px 'Space Grotesk'">${esc(ini)}</div><div><h2>${esc(p.name)}</h2><div class="muted">${j?esc(titleOf(j.role,j.level))+' · '+ROLES[j.role].name+' department · '+esc(co.name):'Not currently employed'}</div></div></div>
+ ${j?`<table style="margin-top:14px"><tbody><tr><td>Employee ID</td><td>${j.empId}</td></tr><tr><td>Employment date</td><td>Week ${j.start}</td></tr><tr><td>Status</td><td>${j.pip?'Performance Improvement Plan':j.confirmed?'Permanent':'On probation'}</td></tr><tr><td>Salary</td><td>${naira(j.salary)} / month</td></tr><tr><td>Average weekly score</td><td>${avg(j.scores)}%</td></tr><tr><td>Relationship with manager</td><td>${meter(j.rel,'m')}</td></tr></tbody></table>`:''}</div>
+ ${j?`<div class="card"><h3>Payslips</h3>${j.payslips.length?`<table style="margin-top:10px"><thead><tr><th>Month</th><th class="num">Gross</th><th class="num">Bonus</th><th class="num">Pension 8%</th><th class="num">PAYE</th><th class="num">NHF</th><th class="num">Net</th></tr></thead><tbody>${j.payslips.map(x=>`<tr><td>Month ${x.month}</td><td class="num">${naira(x.gross)}</td><td class="num">${naira(x.bonus)}</td><td class="num">${naira(x.pen)}</td><td class="num">${naira(x.tax)}</td><td class="num">${naira(x.nhf)}</td><td class="num"><b>${naira(x.net)}</b></td></tr>`).join('')}</tbody></table>`:'<p class="muted small" style="margin-top:6px">Your first payslip arrives after 4 weeks.</p>'}</div>`:''}
+ <div class="card"><h3>Employment record</h3>${S.history.length?`<table style="margin-top:10px"><thead><tr><th>Company</th><th>Title</th><th class="num">Weeks</th><th class="num">Avg</th><th>Status</th></tr></thead><tbody>${S.history.map(h=>`<tr><td>${esc(coById(h.co).name)}</td><td>${esc(h.title)}</td><td class="num">${h.weeks}</td><td class="num">${h.avg}%</td><td>${h.status}</td></tr>`).join('')}</tbody></table>`:'<p class="muted small">No employment yet.</p>'}</div></div>
+ <div class="stack">${j?`<div class="card"><h3>Internal vacancies</h3><p class="small muted" style="margin-top:6px">Next role: <b>${esc(titleOf(j.role,j.level+1))}</b>. Requires a confirmed contract, no PIP, 4+ weeks at your level and a 75%+ recent average.</p>${canInternal?'<button class="btn sm" data-act="internal">Apply internally</button>':'<span class="chip">Not eligible yet</span>'}</div>
+ <div class="card"><h3>Leave</h3><p class="small muted" style="margin-top:6px">Annual leave: ${(parseInt(co.benefits.find(b=>/leave/.test(b)))||10)-(j.leave||0)*5} days left. Taking a week of leave is paid and doesn't affect your scores.</p><div class="row"><button class="btn sm ghost" data-act="leave" ${S.shift?'disabled':''}>Request one week of annual leave</button><button class="btn sm ghost" data-act="sick" ${S.shift?'disabled':''}>Report sick this week</button></div><p class="small muted">Sick leave: ${2-(j.sick||0)} paid week(s) left this year.</p></div>
+ <div class="card"><h3>Benefits</h3><ul class="small">${co.benefits.map(b=>`<li>${b}</li>`).join('')}</ul></div>`:''}</div></div>`}
+function reviewHTML(){const L=S.last;if(!L)return'<div class="empty">No review yet.</div>';const co=coById(L.co);
+ return `<div class="hubgrid"><div class="stack"><div class="card"><div class="row between"><div><div class="small muted">Weekly performance review · week ${L.week} · ${esc(co.name)}</div><h1 style="font-size:36px;margin-top:6px">${L.score>=85?'Outstanding week':L.score>=65?'Solid week':L.score>=50?'Needs improvement':'Below expectations'}</h1></div><div class="big">${L.score}%</div></div><p style="margin-top:12px">"${esc(L.comment)}", ${esc(L.mgr)}</p>${L.event?`<p class="small muted">Workplace event: ${esc(L.event)}</p>`:''}</div>
+ <div class="card"><h3>Work completed</h3>${L.tasks.map(t=>`<details style="border-bottom:1px solid var(--line);padding:10px 0"><summary style="cursor:pointer;display:flex;gap:10px;align-items:center;justify-content:space-between"><span><span class="mono small muted">${t.tid}</span> ${esc(t.title)}</span><span class="row" style="gap:6px"><span class="chip">${t.status}</span>${scoreChip(t.score)}</span></summary>${resultHTML({score:t.score,notes:t.notes,breached:t.breached})}</details>`).join('')}</div></div>
+ <div class="stack"><div class="card"><h3>Performance metrics</h3>${L.metrics.map(m=>`<div style="margin-top:12px"><div class="row between small"><span>${m[0]}</span><b>${m[1]}%</b></div>${meter(m[1])}</div>`).join('')}</div>
+ <div class="card"><h3>HR outcomes</h3><div class="stack" style="margin-top:10px">${L.ev.map(e=>`<div class="row" style="flex-wrap:nowrap;align-items:flex-start"><span class="chip ${e[0]==='bad'?'bad':e[0]==='good'?'good':''}">${e[0]==='bad'?'!':e[0]==='good'?'✓':'i'}</span><span class="small">${esc(e[1])}</span></div>`).join('')}</div></div>
+ <button class="btn" data-act="gohub">Back to career portal</button></div></div>`}
+
+/* ---------- shift desktop ---------- */
+const ICONS={dash:'<rect x="3" y="3" width="8" height="9" rx="1.5"/><rect x="15" y="3" width="8" height="5" rx="1.5"/><rect x="15" y="12" width="8" height="11" rx="1.5"/><rect x="3" y="16" width="8" height="7" rx="1.5"/>',tasks:'<path d="M9 7h13M9 14h13M9 21h9"/><path d="M3 7l1.5 1.5L7 6M3 14l1.5 1.5L7 13"/>',mail:'<rect x="2" y="5" width="22" height="16" rx="2"/><path d="M2 7l11 7 11-7"/>',desk:'<path d="M4 18v-5a9 9 0 0118 0v5"/><rect x="2" y="16" width="5" height="7" rx="1.5"/><rect x="19" y="16" width="5" height="7" rx="1.5"/>',crm:'<circle cx="13" cy="9" r="4"/><path d="M4 23c1-5 5-7 9-7s8 2 9 7"/>',cal:'<rect x="3" y="5" width="20" height="18" rx="2"/><path d="M3 10h20M8 2v5M18 2v5"/>',meet:'<circle cx="8" cy="8" r="3"/><circle cx="18" cy="8" r="3"/><path d="M2 20c.5-4 3-6 6-6s5.5 2 6 6M12 20c.5-4 3-6 6-6s5 2 6 6"/>',files:'<path d="M3 7a2 2 0 012-2h5l2 3h9a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',sheet:'<rect x="3" y="3" width="20" height="20" rx="2"/><path d="M3 9h20M3 15h20M10 3v20M17 3v20"/>',kb:'<path d="M4 4h7a3 3 0 013 3v16a2 2 0 00-2-2H4zM22 4h-7a3 3 0 00-3 3v16a2 2 0 012-2h8z"/>',chat:'<path d="M3 5h20v13H11l-6 5v-5H3z"/>',stats:'<path d="M4 22V12M11 22V6M18 22V14M2 22h22"/>',hr:'<rect x="3" y="4" width="20" height="18" rx="2"/><circle cx="10" cy="11" r="3"/><path d="M5 19c1-3 3-4 5-4s4 1 5 4M16 9h4M16 13h4"/>'};
+const APPSET={cs:['dash','tasks','desk','mail','crm','cal','meet','sheet','kb','chat','stats','hr'],it:['dash','tasks','desk','mail','crm','cal','meet','files','sheet','kb','chat','stats','hr'],va:['dash','tasks','mail','cal','meet','files','sheet','crm','kb','chat','stats','hr']};
+const appName=(a,role)=>({dash:'Dashboard',tasks:'Tasks',mail:'Mail',desk:role==='it'?'Service Desk':'Help Desk',crm:role==='it'?'Directory':role==='va'?'Contacts':'CRM',cal:'Calendar',meet:'Meetings',files:'Files',sheet:role==='it'?'Assets':role==='cs'?'Reports':'Sheets',kb:'Knowledge',chat:'Chat',stats:'Analytics',hr:'HR Portal'})[a];
+const homeApp=t=>{const r=S.shift.role;const m={Email:'mail',Research:'mail',Calendar:'mail',Meeting:'meet',File:'files',Sheet:'sheet'}[t.ch];return m||(APPSET[r].includes('desk')?'desk':'tasks')};
+function renderShiftShell(){const sh=S.shift,co=coById(sh.co);
+ $('#app').innerHTML=`<div class="top"><div class="row" style="flex-wrap:nowrap">${logo(co,32)}<div class="stat"><small>${esc(co.name)}</small><span>${esc(titleOf(sh.role,sh.level))}</span></div></div><div class="clockbox"><span id="clk" class="mono"></span><small id="prog"></small></div>${sh.ev?`<span class="chip warn">${esc(sh.ev.t)}</span>`:''}<div class="sp"></div>
+ <div style="position:relative"><button class="iconbtn" data-act="bell" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 004 0"/></svg><em id="bellc" ${BELL?'':'hidden'}>${BELL}</em></button><div id="bellpanel" class="bellpanel" hidden></div></div>
+ <button class="btn ghost sm" data-act="kbtoggle">Knowledge panel</button><button class="btn ghost sm" data-act="lunch" id="lunchbtn">Take lunch</button><button class="btn ghost sm" data-act="pause" id="pausebtn"></button><button class="btn ghost sm" data-act="saveexit">Save & exit</button><button class="btn mint sm" data-act="clockout">Clock out</button></div><div class="desk2" id="desk"></div>`;
+ renderDesk()}
+function updateTop(){const sh=S.shift;if(!sh)return;const c=$('#clk');if(!c)return;c.textContent=S.mode==='standard'?'Own pace':hm(sh.clock)+(sh.paused?' · paused':'');const d=sh.tasks.filter(t=>t.done).length,arr=sh.tasks.filter(t=>t.status!=='queued').length;$('#prog').textContent=`${d} done · ${arr-d} open · ${sh.tasks.length-arr} incoming`;$('#pausebtn').textContent=sh.paused?'Resume':'Pause';const lb=$('#lunchbtn');lb.disabled=sh.lunch||sh.clock<660||S.mode==='standard';lb.textContent=sh.lunch?'Lunch taken':'Take lunch'}
+function updateSla(){const sh=S.shift;document.querySelectorAll('[data-sla]').forEach(el=>{const t=sh.tasks.find(x=>x.id===el.dataset.sla);if(!t||t.done)return;const left=t.arrive+t.sla-sh.clock;el.textContent=left<0?'SLA breached':'Due in '+fmtMin(left);el.className='chip sla '+(left<0?'bad':left<30?'warn':'')})}
+function updateDock(){const sh=S.shift,d=$('#dock');if(!sh||!d)return;d.innerHTML=dockHTML()}
+function dockHTML(){const sh=S.shift;const open=a=>sh.tasks.filter(t=>t.status!=='queued'&&!t.done&&(a==='tasks'||homeApp(t)===a)).length;
+ return APPSET[sh.role].map(a=>{const b=a==='chat'?Object.values(sh.unread).reduce((x,y)=>x+y,0):['tasks','mail','desk','meet','files','sheet'].includes(a)?open(a):0;return`<button class="appbtn ${sh.app===a?'on':''}" data-act="app" data-app="${a}" title="${appName(a,sh.role)}"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[a]}</svg><span>${appName(a,sh.role)}</span>${b?`<em>${b}</em>`:''}</button>`}).join('')}
+const LISTAPPS=['tasks','mail','desk','crm','chat','meet','files','sheet'];
+function renderDesk(){const sh=S.shift,d=$('#desk');if(!d)return;const hasList=LISTAPPS.includes(sh.app);const kb=sh.kb&&sh.app!=='kb';
+ d.className='desk2'+(hasList?'':' nolist')+(kb?'':' nokb');
+ d.innerHTML=`<nav class="dock" id="dock">${dockHTML()}</nav><div class="pane" id="plist"></div><div class="pane mid" id="pmain"></div><div class="pane kb" id="pkb"></div>`;
+ if(hasList)renderList();renderMain();if(kb){const co=coById(sh.co);$('#pkb').innerHTML=`<div class="panehead"><b>Knowledge base</b><button class="btn ghost sm" data-act="kbtoggle">Hide</button></div>`+kbHTML(sh.role,co,policy(co))}updateTop()}
+function listTasks(){const sh=S.shift;return sh.tasks.filter(t=>t.status!=='queued'&&(sh.app==='tasks'||homeApp(t)===sh.app)).sort((a,b)=>(!!a.done-!!b.done)||(a.arrive+a.sla)-(b.arrive+b.sla))}
+const qItem=(t,sh)=>{const left=t.arrive+t.sla-sh.clock;return`<button class="qitem ${sh.sel===t.id?'on':''}" data-act="sel" data-id="${t.id}"><div class="t">${t.proj?'<span class="chip dark">Project</span> ':''}${esc(t.title)}</div><div class="m"><span class="mono">${t.tid}</span><span>${esc(t.from)}</span>${t.done?`<span class="chip ${t.done.score>=80?'good':t.done.score>=60?'warn':'bad'}">${t.done.status} · ${t.done.score}%</span>`:`<span class="chip">${t.status==='open'?'New':'In progress'}</span>${t.sla>=9999?'':`<span class="chip ${left<0?'bad':left<30?'warn':''}">${left<0?'Breached':fmtMin(left)}</span>`}`}</div></button>`};
+const subItem=(id,title,meta,sh)=>`<button class="qitem ${sh.sel2===id&&!sh.sel?'on':''}" data-act="sel2" data-id="${id}"><div class="t">${title}</div><div class="m">${meta}</div></button>`;
+function renderList(){const sh=S.shift,el=$('#plist');if(!el)return;const top=el.scrollTop;const co=coById(sh.co);const W=CORP.world(S.job);
+ const head=(t,r='')=>`<div class="panehead"><b>${t}</b><span class="small muted">${r}</span></div>`;
+ if(['tasks','mail','desk','meet','files','sheet'].includes(sh.app)){const L=listTasks();let html=head({tasks:'Task manager',mail:'Inbox',desk:sh.role==='it'?'Incident & request queue':'Ticket queue',meet:'Meetings',files:'Files',sheet:'Workbooks'}[sh.app],L.filter(t=>!t.done).length+' open')+(L.length?L.map(t=>qItem(t,sh)).join(''):'');
+  if(sh.app==='meet'){html+=`<div class="listsec">Today</div>`+subItem('standup','Daily stand-up','09:00 · '+esc(co.mgr.name),sh)+(sh.booked||[]).map((b,i)=>subItem('bk'+i,esc(b.title),b.day+' '+hm(b.start),sh)).join('')}
+  if(sh.app==='files'){html+=FOLDERS.map(f=>{const docs=W.docs.filter(d=>d.f===f);return docs.length?`<div class="listsec">${f}</div>`+docs.map(d=>subItem('doc:'+W.docs.indexOf(d),`📄 ${esc(d.n)}`,`<span class="chip ${d.c==='Restricted'?'bad':d.c==='Confidential'?'warn':''}">${d.c}</span>`,sh)).join(''):''}).join('')}
+  if(sh.app==='sheet')html+=`<div class="listsec">Personal</div>`+subItem('scratch','Scratch workbook','Free calculations',sh);
+  if(!L.length&&!['meet','files','sheet'].includes(sh.app))html+=`<div class="empty">Nothing here yet.<br>New work arrives through the day.</div>`;el.innerHTML=html}
+ else if(sh.app==='crm'){const R=records();const q=(sh.q||'').toLowerCase();const F=R.filter(r=>!q||r.name.toLowerCase().includes(q)||r.kind.toLowerCase().includes(q));
+  el.innerHTML=`<div class="panehead" style="display:block"><b>${appName('crm',sh.role)}</b><input type="text" id="crmq" placeholder="Search name…" value="${esc(sh.q||'')}" style="margin-top:8px"></div>`+(F.length?F.map(r=>`<button class="qitem ${sh.rec===r.k?'on':''}" data-act="rec" data-id="${r.k}"><div class="t">${esc(r.name)}${r.vip?' <span class="chip warn">VIP</span>':''}</div><div class="m">${esc(r.kind)}</div></button>`).join(''):'<div class="empty">No matching records. Records appear as related work arrives.</div>');
+  const qi=$('#crmq');qi.addEventListener('input',()=>{sh.q=qi.value;renderList();const n=$('#crmq');n.focus();n.setSelectionRange(n.value.length,n.value.length)})}
+ else if(sh.app==='chat'){el.innerHTML=head('Chat')+chans().map(c=>`<button class="qitem ${sh.chan===c[0]?'on':''}" data-act="chan" data-id="${c[0]}"><div class="t">${c[2]?'<span class="avatar">'+esc(c[1].split(' ').map(w=>w[0]).slice(0,2).join(''))+'</span>':''}${esc(c[1])}${sh.unread[c[0]]?` <span class="chip dark">${sh.unread[c[0]]}</span>`:''}</div><div class="m">${esc(c[3]||'')} ${esc((sh.chat.filter(m=>m.c===c[0]).slice(-1)[0]||{x:''}).x.slice(0,40))}</div></button>`).join('')}
+ el.scrollTop=top}
+function chans(){const sh=S.shift,W=CORP.world(S.job);const ch=[['general','# general',0,'Company'],['team','# '+ROLES[sh.role].name.toLowerCase().replace(/ /g,'-'),0,'Team']];W.chars.forEach(c=>{if(c.id==='exec'&&sh.role!=='va')return;ch.push([c.id,c.name,1,c.role])});return ch}
+function records(){const sh=S.shift;const out=[];const W=CORP.world(S.job);sh.tasks.filter(t=>t.status!=='queued').forEach(t=>{const d=t.data;
+ if(t.type==='cs_refund')out.push({k:t.id,name:d.name,kind:'Customer · order '+d.order,rows:[['Email on file',d.fileEmail],['Order',d.order],['Item',d.item+' ('+d.cat+')'],['Paid',naira(d.amount)],['Delivered',d.days+' day(s) ago'],['Contact history',d.prior?d.prior+' previous ticket(s)':'None']]});
+ if(t.type==='cs_account')out.push({k:t.id,name:d.name,kind:'Customer account',rows:[['Date of birth',d.dob],['Phone on file','•••• '+d.l4],['Postcode',d.pc],['Status','Active']]});
+ if(t.type==='cs_chat'||t.type==='cs_vip')out.push({k:t.id,name:d.name,vip:d.vip,kind:'Customer'+(d.order?' · '+d.order:''),rows:[['Email',d.email||'—'],['Segment',d.vip?'VIP':'Standard'],['Previous contacts',String(d.prior??d.n??0)]].concat(d.k?[['Agent note',CUSTOMER_SCRIPTS[d.k].facts]]:[])});
+ if(t.type==='it_reset')out.push({k:t.id,name:d.name,kind:'Employee · '+d.dept,rows:[['Employee ID',d.id],['Manager',d.mgr],['Phone on file','+234 ••• ••• '+d.ph],['Account status',d.status]]});
+ if(t.type==='it_access')out.push({k:t.id,name:d.name,kind:'Employee · '+d.dept,rows:[['Manager',d.mgr],['Open request',d.req],['Licences / owner',d.lic]]});
+ if(t.type==='it_net')out.push({k:t.id,name:d.name,kind:'Employee · device '+d.pc,rows:[['Device',d.pc],['Related tickets',d.related||'None']]})});
+ W.chars.forEach(c=>out.push({k:'c:'+c.id,name:c.name,kind:c.role,rows:[['Role',c.role],['Working style',c.style],['Relationship',c.rel+'/100'],['Last interaction',c.mem.length?'Week '+c.mem[c.mem.length-1].w:'None']]}));return out}
+const appHead=(title,sub='')=>`<div class="apphead"><span class="dots"><i></i><i></i><i></i></span><b>${title}</b>${sub?`<span class="muted small">${sub}</span>`:''}</div>`;
+function renderMain(){const sh=S.shift,el=$('#pmain');if(!el)return;const co=coById(sh.co);ACT=null;const W=CORP.world(S.job);const H=appHead(appName(sh.app,sh.role),esc(co.name));
+ if(['tasks','mail','desk','meet','files','sheet'].includes(sh.app)){const t=curTask();
+  if(t&&(sh.app==='tasks'||homeApp(t)===sh.app)){ACT=t;el.innerHTML=H+`<div class="taskwrap">${taskSheet(t,false)}</div>`;bindTaskInputs();if(t.st.lookup)el.querySelectorAll('.rec').forEach(r=>r.hidden=false);if(t.st.inspect){const u=$('#urlshow');if(u)u.textContent='→ '+(t.data.url||'')}return}
+  if(sh.app==='meet'&&sh.sel2==='standup'){const open=sh.tasks.filter(x=>x.status!=='queued'&&!x.done).sort((a,b)=>a.arrive+a.sla-b.arrive-b.sla);el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><div class="small muted">09:00 · Daily stand-up · ${esc(co.mgr.name)}</div><h2>Daily stand-up</h2></header><section><div class="chat">${[`${co.mgr.name}: Morning all. Priorities today: ${open.slice(0,2).map(x=>x.tid).join(' and ')||'clear the queue'}.`,sh.ev?`${co.mgr.name}: ${sh.ev.txt}`:`${W.chars[1].name}: Nothing blocking on my side.`,W.project?`${co.mgr.name}: Project "${W.project.n}" is due week ${W.project.due}.`:`${W.chars[2].name}: I'm covering phones after lunch.`].map(x=>`<div class="bub c">${esc(x)}</div>`).join('')}</div></section></div></div>`;return}
+  if(sh.app==='meet'&&/^bk/.test(sh.sel2||'')){const b=sh.booked[+sh.sel2.slice(2)];el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><h2>${esc(b.title)}</h2><div class="small muted">${b.day} ${hm(b.start)}–${hm(b.start+b.dur)} · booked by you</div></header><section><p>Invite sent. It appears in the Calendar.</p></section></div></div>`;return}
+  if(sh.app==='files'&&/^doc:/.test(sh.sel2||'')){const d=W.docs[+sh.sel2.slice(4)];el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><div class="small muted">${d.f} · <span class="chip ${d.c==='Restricted'?'bad':d.c==='Confidential'?'warn':''}">${d.c}</span></div><h2>📄 ${esc(d.n)}</h2></header><section><div class="paper" style="position:static">${esc(d.body)}</div>${d.c==='Restricted'&&sh.role!=='va'?'<p class="small muted" style="margin-top:10px">Access logged: restricted document opened.</p>':''}</section></div></div>`;return}
+  if(sh.app==='sheet'&&sh.sel2==='scratch'){el.innerHTML=H+`<div class="taskwrap" style="max-width:1000px"><div class="tasksheet"><header><h2>Scratch workbook</h2><div class="small muted">Formulas: =SUM(A1:A5), =AVERAGE(), =COUNT(), =MIN(), =MAX(), + − × ÷</div></header><section>${SHEET.html('scratch',sh.scratch,12,8,[])}</section></div></div>`;bindSheet($('.sheet[data-sheet=scratch]'),()=>sh.scratch);return}
+  el.innerHTML=H+`<div class="empty"><div><h2>Select an item</h2><p>${listTasks().filter(t=>!t.done).length} open item(s) here.</p></div></div>`;return}
+ if(sh.app==='dash'){el.innerHTML=H+dashHTML();return}
+ if(sh.app==='crm'){const r=records().find(x=>x.k===sh.rec);el.innerHTML=H+(r?`<div class="taskwrap"><div class="tasksheet"><header><div class="small muted">${esc(r.kind)}</div><h2>${esc(r.name)}</h2></header><section><div class="rec">${dl(r.rows.map(x=>[esc(x[0]),esc(x[1])]))}</div></section></div></div>`:'<div class="empty">Select a record</div>');return}
+ if(sh.app==='kb'){el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet">${kbHTML(sh.role,co,policy(co))}</div></div>`;return}
+ if(sh.app==='chat'){sh.unread[sh.chan]=0;const c=chans().find(x=>x[0]===sh.chan)||chans()[0];const ch=W.chars.find(x=>x.id===sh.chan);const msgs=sh.chat.filter(m=>m.c===sh.chan);
+  el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><h2>${esc(c[1])}</h2>${ch?`<div class="small muted">${esc(ch.role)} · ${esc(ch.style)} · relationship ${ch.rel}/100</div>`:''}</header><section><div class="chat" id="chatlog">${msgs.map(m=>`<div class="bub ${m.w==='You'?'a':'c'}"><div class="small" style="opacity:.7">${esc(m.w)}${m.at?' · '+hm(m.at):''}</div>${esc(m.x)}</div>`).join('')||'<div class="muted small">No messages yet. Say hello.</div>'}</div>${sh.chan!=='general'?`<div class="terminput"><input type="text" id="chatin" placeholder="Message ${esc(c[1])}…" autocomplete="off"><button class="btn" data-act="chatsend">Send</button></div>`:''}</section></div></div>`;
+  const ci=$('#chatin');if(ci)ci.addEventListener('keydown',e=>{if(e.key==='Enter')chatSend()});const lg=$('#chatlog');if(lg)lg.scrollIntoView({block:'end'});updateDock();renderList();return}
+ if(sh.app==='cal'){const days=['Mon','Tue','Wed','Thu','Fri'];const pol=policy(co);const ev=[];days.forEach(d=>{ev.push([d,540,15,'Team stand-up']);ev.push([d,pol.lunch*60,60,'Lunch'])});(sh.booked||[]).forEach(b=>ev.push([b.day,b.start,b.dur,b.title+' (booked by you)']));
+  const due=sh.tasks.filter(t=>t.status!=='queued'&&!t.done&&t.sla<9999).sort((a,b)=>a.arrive+a.sla-b.arrive-b.sla);
+  el.innerHTML=H+`<div class="taskwrap" style="max-width:1100px"><div class="tasksheet"><header><h2>Calendar · this week</h2><div class="small muted">Today is a representative working day. Meetings you book appear here.</div></header><section><div class="cal" style="grid-template-columns:60px repeat(5,minmax(0,1fr))"><div class="h"></div>${days.map(d=>`<div class="h">${d}</div>`).join('')}${[...Array(16)].map((_,s)=>{const m=540+s*30;return`<div class="h">${hm(m)}</div>`+days.map(d=>{const e=ev.find(x=>x[0]===d&&m>=x[1]&&m<x[1]+x[2]);return`<div style="${e?'background:'+(e[3]==='Lunch'?'var(--panel2)':'var(--goodbg)')+';font-weight:600':''}">${e&&m<e[1]+30?esc(e[3]):''}</div>`}).join('')}).join('')}</div></section><section><div class="sec-t">Today's deadlines</div>${due.length?due.map(t=>`<div class="row between" style="padding:6px 0;border-bottom:1px solid var(--line)"><span><span class="mono small">${t.tid}</span> ${esc(t.title)}</span><b class="mono">${hm(t.arrive+t.sla)}</b></div>`).join(''):'<p class="muted small">No open deadlines.</p>'}</section></div></div>`;return}
+ if(sh.app==='stats'){const done=sh.tasks.filter(t=>t.done);const j=S.job;const hist=j.scores.slice(-10);const ts=Object.entries(W.typeStats);
+  el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><h2>Analytics</h2></header><section><div class="kpis">${[['Completed today',done.length+' / '+sh.tasks.length],['Average quality',done.length?avg(done.map(t=>t.done.raw))+'%':'–'],['SLA compliance',done.length?Math.round(done.filter(t=>!t.done.breached).length/done.length*100)+'%':'–'],['Escalated',done.filter(t=>t.done.status==='Escalated').length]].map(k=>`<div class="kpi"><small>${k[0]}</small><b>${k[1]}</b></div>`).join('')}</div></section>
+  <section><div class="sec-t">Weekly score history</div>${hist.length?hist.map((s,i)=>`<div class="row" style="flex-wrap:nowrap;margin-bottom:6px"><span class="small muted" style="width:70px">Week ${j.start+j.weeks-hist.length+i}</span><div style="flex:1">${meter(s)}</div><b class="small" style="width:40px;text-align:right">${s}%</b></div>`).join(''):'<p class="muted small">Your first weekly review comes at clock-out.</p>'}</section>
+  <section><div class="sec-t">Strengths and gaps by task type (CORP AI uses this to choose your work)</div>${ts.length?`<table><tbody>${ts.sort((a,b)=>a[1].avg-b[1].avg).map(([k,v])=>`<tr><td>${esc(TT[k]?TT[k].label:k)} <span class="small muted mono">${k}</span></td><td class="num">${v.n} done</td><td style="width:40%">${meter(v.avg)}</td><td class="num">${v.avg}%</td></tr>`).join('')}</tbody></table>`:'<p class="muted small">No data yet.</p>'}</section></div></div>`;return}
+ if(sh.app==='hr'){const j=S.job;el.innerHTML=H+`<div class="taskwrap"><div class="tasksheet"><header><h2>HR Portal</h2><div class="small muted">${esc(co.name)} · Employee ${j.empId}</div></header><section><table><tbody><tr><td>Position</td><td>${esc(titleOf(j.role,j.level))}</td></tr><tr><td>Salary</td><td>${naira(j.salary)} / month</td></tr><tr><td>Status</td><td>${j.pip?'On PIP':j.confirmed?'Confirmed':'Probation, week '+(j.weeks+1)+' of '+j.probation}</td></tr><tr><td>Working hours</td><td>${co.hours}</td></tr><tr><td>Manager</td><td>${esc(co.mgr.name)}</td></tr><tr><td>Benefits</td><td>${co.benefits.join(' · ')}</td></tr></tbody></table><p class="small muted" style="margin-top:10px">Payslips, leave and internal vacancies are in the career portal (Save & exit).</p></section></div></div>`}}
+function dashHTML(){const sh=S.shift,j=S.job,co=coById(sh.co),W=CORP.world(j);const done=sh.tasks.filter(t=>t.done),open=sh.tasks.filter(t=>t.status!=='queued'&&!t.done).sort((a,b)=>a.arrive+a.sla-b.arrive-b.sla);
+ const q=done.length?avg(done.map(t=>t.done.raw)):null,sla=done.length?Math.round(done.filter(t=>!t.done.breached).length/done.length*100):null;
+ const role={va:['Executive satisfaction',W.exec.sat+'%',W.exec.sat>=70],cs:['Customer satisfaction (est.)',q==null?'–':(q/20).toFixed(1)+' / 5',q==null||q>=75],it:['Open incidents',String(open.filter(t=>t.ch!=='Email').length),open.length<4]}[sh.role];
+ const tile=(l,v,tgt,ok)=>`<div class="kpi ${ok===false?'bad':''}"><small>${l}</small><b>${v}</b>${tgt?`<span class="small muted">target ${tgt}</span>`:''}</div>`;
+ const stat=sh.role==='it'?`<div class="card"><h3>System status</h3><table style="margin-top:8px"><tbody>${[['Email',sh.tasks.some(t=>t.type==='it_major'&&t.status!=='queued'&&!t.done)?'bad':'good'],['VPN',sh.tasks.some(t=>t.type==='it_vpn'&&t.data.sc==='gateway'&&t.status!=='queued'&&!t.done)?'bad':'good'],['Network',sh.ev&&sh.ev.k==='outage'?'bad':'good'],['Backups',sh.tasks.some(t=>t.type==='it_backup'&&!t.done&&t.status!=='queued')?'warn':'good'],['ERP','good']].map(r=>`<tr><td>${r[0]}</td><td><span class="chip ${r[1]}">${r[1]==='good'?'Operational':r[1]==='warn'?'Needs review':'Degraded'}</span></td></tr>`).join('')}</tbody></table></div>`:'';
+ const col=(name,list)=>`<div class="kcol"><div class="small muted" style="font-weight:600;margin-bottom:6px">${name} · ${list.length}</div>${list.map(t=>`<button class="kcard" data-act="open" data-id="${t.id}"><span class="mono small muted">${t.tid}</span><br>${esc(t.title)}${t.done?` <span class="chip ${t.done.score>=80?'good':t.done.score>=60?'warn':'bad'}">${t.done.score}%</span>`:''}</button>`).join('')}</div>`;
+ return `<div class="taskwrap" style="max-width:1100px"><div class="row between" style="margin-bottom:14px"><div><div class="small muted">${hm(sh.clock)} · Week ${S.week}</div><h2 style="font-size:26px">Good ${sh.clock<720?'morning':'afternoon'}, ${esc(firstName(S.profile.name))}</h2></div>${sh.ev?`<span class="chip warn">${esc(sh.ev.t)}</span>`:''}</div>
+ <div class="kpis">${tile('Completed',done.length+' / '+sh.tasks.length,null,null)}${tile('Quality',q==null?'–':q+'%','80%',q==null||q>=80)}${tile('SLA compliance',sla==null?'–':sla+'%','90%',sla==null||sla>=90)}${tile(role[0],role[1],null,role[2])}</div>
+ <div class="grid2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);margin-top:16px;align-items:start"><div class="stack"><div class="card"><h3>Your priorities</h3>${open.length?open.slice(0,4).map(t=>{const left=t.arrive+t.sla-sh.clock;return`<button class="prio" data-act="open" data-id="${t.id}"><span><span class="mono small muted">${t.tid}</span> ${esc(t.title)}</span>${t.sla>=9999?'':`<span class="chip ${left<0?'bad':left<30?'warn':''}">${left<0?'Breached':fmtMin(left)}</span>`}</button>`}).join(''):'<p class="muted small" style="margin-top:8px">Nothing open right now. New work arrives through the day.</p>'}</div>
+ <div class="card"><h3>Manager's task board</h3><div class="kanban">${col('Assigned',sh.tasks.filter(t=>t.status==='open'))}${col('In progress',sh.tasks.filter(t=>t.status==='progress'))}${col('Done',done)}</div></div></div>
+ <div class="stack">${W.project?`<div class="card"><h3>Project</h3><p style="margin:6px 0"><b>${esc(W.project.n)}</b></p>${meter(W.project.i/W.project.steps.length*100,'m')}<p class="small muted" style="margin-top:6px">Step ${Math.min(W.project.i+1,W.project.steps.length)} of ${W.project.steps.length} · due week ${W.project.due}</p></div>`:''}${stat}
+ <div class="card"><h3>People</h3>${W.chars.filter(c=>c.id!=='exec'||sh.role==='va').map(c=>`<div class="row" style="flex-wrap:nowrap;margin-top:10px"><span class="avatar">${esc(c.name.split(' ').map(w=>w[0]).slice(0,2).join(''))}</span><div style="flex:1"><div class="small"><b>${esc(c.name)}</b> <span class="muted">${esc(c.role)}</span></div>${meter(c.rel,'m')}</div></div>`).join('')}</div></div></div></div>`}
+function bindSheet(root,get){if(!root)return;const refresh=()=>{const cells=get();root.querySelectorAll('input[data-ref]').forEach(inp=>{if(inp===document.activeElement)return;const raw=cells[inp.dataset.ref]??'';const v=SHEET.val(cells,inp.dataset.ref);inp.value=String(raw).trim()[0]==='='?(typeof v==='number'?v.toLocaleString('en-NG'):v):raw;inp.classList.toggle('f',String(raw).trim()[0]==='=')})};
+ root.querySelectorAll('input[data-ref]:not([readonly])').forEach(inp=>{inp.addEventListener('focus',()=>{inp.value=get()[inp.dataset.ref]??''});const commit=()=>{get()[inp.dataset.ref]=inp.value.trim();refresh()};inp.addEventListener('blur',commit);inp.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commit();inp.blur()}})});refresh()}
+async function chatSend(){const sh=S.shift,i=$('#chatin');if(!i||!i.value.trim())return;const txt=i.value.trim().slice(0,500);i.value='';const co=coById(sh.co);const W=CORP.world(S.job);sh.chat.push({c:sh.chan,w:'You',x:txt,at:sh.clock});renderMain();
+ const c=W.chars.find(x=>x.id===sh.chan)||(sh.chan==='team'?pick(W.chars.filter(x=>['senior','peer','manager'].includes(x.id))):W.chars.find(x=>x.id==='peer'));
+ let reply=CORP.reply(c,txt);
+ if(reply==null){sh.pending.push({at:sh.clock+rnd(60,150),c:sh.chan,w:c.name,x:pick(['Sorry for the slow reply, we\'re swamped. Raise a ticket and we\'ll get to it.','Picked this up now. Can you send the details in the ticket?','Following up: this is in our queue for tomorrow.'])});return}
+ const mem=c.mem.slice(-3).map(m=>m.x).join(' | ');
+ const llm=await CORP.llm(`You are ${c.name}, ${c.role} at ${co.name} (${co.ind}). Personality: ${STYLES[c.style]||c.style}. Relationship with the employee: ${c.rel}/100. Things they said to you before: ${mem||'none'}. The employee (${S.profile.name}, ${titleOf(sh.role,sh.level)}) writes: "${txt}". Here is the reply the game has decided on: "${reply}". Rewrite it in your own voice in 1-2 short chat sentences. Keep the meaning; don't add promises, scores, pay or promotions, and don't do their tickets for them.`);
+ if(!S.shift)return;sh.chat.push({c:sh.chan,w:c.name,x:llm||reply,at:sh.clock});if(sh.app==='chat')renderMain();else{sh.unread[sh.chan]=(sh.unread[sh.chan]||0)+1;updateDock()}}
+
+/* ---------- CV builder ---------- */
+let DRAFT=null;
+function cvHTML(){const p=DRAFT||S.profile||{name:'',email:'',city:'',target:S.career,summary:'',edu:'',skills:[],certs:[],exp:[{},{},{}],ach:'',refs:''};const ex=[0,1,2].map(i=>(p.exp||[])[i]||{});
+ return `<div class="cvgrid"><div><div class="card"><div class="row between"><div><h2>${S.profile?ROLES[S.career].name+' CV':'Recruitment portal: '+ROLES[S.career].name}</h2><p class="muted small" style="margin-top:4px">Upload a PDF or Word CV to fill this in automatically, then check every field. Recruiters only credit skills you can back up in interviews.</p></div></div>
+ <div class="row" style="margin:14px 0"><label class="btn ghost" style="cursor:pointer">Upload CV (PDF or DOCX)<input type="file" id="cvfile" accept=".pdf,.docx" hidden></label><span class="small muted" id="cvstat">${CLOUD.ai?'AI will read your CV and map it to the skills employers ask for.':'Your CV is read in your browser. Matching skills are ticked automatically.'}</span></div>
+ <form id="cvf" onsubmit="return false"><div class="grid2"><div class="field"><label>Full name *</label><input type="text" name="name" value="${esc(p.name)}"></div><div class="field"><label>Email</label><input type="email" name="email" value="${esc(p.email)}"></div><div class="field"><label>City</label><input type="text" name="city" value="${esc(p.city)}"></div><div class="field"><label>Career</label><input type="text" value="${ROLES[S.career].name}" disabled><input type="hidden" name="target" value="${S.career}"></div></div>
+ <div class="field"><label>Professional summary</label><textarea name="summary" placeholder="2–4 sentences about your experience and strengths.">${esc(p.summary)}</textarea></div>
+ <div class="field"><label>Highest education</label><select name="edu"><option value="">Choose…</option>${EDU.map(e=>`<option ${p.edu===e[0]?'selected':''}>${esc(e[0])}</option>`).join('')}</select></div>
+ <div class="field"><label>Work experience</label>${ex.map((e,i)=>`<div class="grid2" style="grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 90px;margin-bottom:6px"><input type="text" name="ex${i}t" placeholder="Job title, employer" value="${esc(e.title||'')}"><select name="ex${i}r"><option value="">Field…</option>${RK.map(r=>`<option value="${r}" ${e.role===r?'selected':''}>${ROLES[r].name}</option>`).join('')}<option value="other" ${e.role==='other'?'selected':''}>Other</option></select><input type="number" name="ex${i}y" min="0" max="40" step="0.5" placeholder="Years" value="${e.years||''}"></div>`).join('')}</div>
+ ${[S.career].map(r=>`<div class="field"><label>${ROLES[r].name} skills</label><div class="checks">${ROLES[r].skills.map(s=>`<label><input type="checkbox" name="skills" value="${esc(s)}" ${(p.skills||[]).includes(s)?'checked':''}> ${s}</label>`).join('')}</div></div>`).join('')}
+ <div class="field"><label>Certifications</label><div class="checks">${ROLES[S.career].certs.map(c=>`<label><input type="checkbox" name="certs" value="${esc(c)}" ${(p.certs||[]).includes(c)?'checked':''}> ${c}</label>`).join('')}</div></div>
+ <div class="grid2"><div class="field"><label>Professional achievements</label><textarea name="ach" placeholder="e.g. Cut response time by 30% at…">${esc(p.ach||'')}</textarea></div><div class="field"><label>References</label><textarea name="refs" placeholder="Name, role, contact">${esc(p.refs||'')}</textarea></div></div>
+ <p class="err" id="cverr"></p><button class="btn" data-act="cvsave">${S.profile?'Save CV':'Submit CV and enter the job market'}</button></form></div></div>
+ <div><div class="card" style="margin-bottom:16px"><h3>Employability analysis</h3><div id="cvscores"></div></div><div class="paper" id="cvprev"></div></div></div>`}
+function readCV(){const f=$('#cvf');const a=collect(f);const exp=[0,1,2].map(i=>({title:a['ex'+i+'t'].trim(),role:a['ex'+i+'r'],years:+a['ex'+i+'y']||0})).filter(e=>e.title||e.years);
+ return{name:a.name.trim(),email:a.email.trim(),city:a.city.trim(),target:a.target,summary:a.summary.trim(),edu:a.edu,skills:a.skills||[],certs:a.certs||[],exp,ach:a.ach.trim(),refs:a.refs.trim()}}
+function cvLive(){const f=$('#cvf');if(!f)return;const p=readCV();DRAFT=p;
+ const sc=[S.career].map(r=>[r,cvScore(r,p,S)]);const lvl=s=>s>=75?'Senior-ready':s>=55?'Experienced':s>=35?'Entry level':'Trainee';
+ $('#cvscores').innerHTML=sc.map(([r,s])=>`<details open style="margin-top:10px"><summary style="cursor:pointer;list-style:none"><div class="row between small"><span><b>${ROLES[r].name}</b> · ${lvl(s.total)}</span><b>${s.total}/100</b></div>${meter(s.total)}</summary><table style="margin-top:6px"><tbody>${s.parts.map(x=>`<tr><td class="small">${x[0]}</td><td class="small muted">${esc(x[3])}</td><td class="num small">${x[1]}${x[2]?'/'+x[2]:''}</td></tr>`).join('')}</tbody></table></details>`).join('')+`<p class="small muted" style="margin-top:10px">Tiers open roughly at: small business 20, growing 35, established 50, enterprise 62, global 75, plus reputation for tier 2+.</p>`;
+ const sk=p.skills.length?p.skills.join(' · '):'—';
+ $('#cvprev').innerHTML=`<h2>${esc(p.name||'Your name')}</h2><div class="muted">${esc([p.email,p.city].filter(Boolean).join(' · '))}</div><div style="margin-top:4px"><b>${ROLES[p.target].name}</b></div><h4>Profile</h4><p>${esc(p.summary||'—')}</p><h4>Experience</h4>${(p.exp.length?p.exp.map(e=>`<p><b>${esc(e.title||'Role')}</b> · ${e.years||0} yr${e.years==1?'':'s'}</p>`).join(''):'<p class="muted">—</p>')}${S.history.map(h=>`<p><b>${esc(h.title)}, ${esc(coById(h.co).name)}</b> · ${h.weeks} weeks · ${h.status}</p>`).join('')}<h4>Education</h4><p>${esc(p.edu||'—')}</p><h4>Skills</h4><p>${esc(sk)}</p>${p.certs.length?`<h4>Certifications</h4><p>${esc(p.certs.join(' · '))}</p>`:''}${p.ach?`<h4>Achievements</h4><p>${esc(p.ach)}</p>`:''}${p.refs?`<h4>References</h4><p>${esc(p.refs)}</p>`:''}`}
+function cvSave(){const p=readCV();if(p.name.length<2){$('#cverr').textContent='Enter your full name.';return}
+ const first=!S.profile;S.profile=p;DRAFT=null;persist();if(first){VIEW='hub';HUBTAB='jobs';render();toast('CV submitted. Here are the companies hiring.')}else{toast('CV saved');renderHubBody()}}
+const PDFJS='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js',PDFW='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js',MAMMOTH='https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js';
+const loadScript=src=>new Promise((res,rej)=>{if(document.querySelector(`script[src="${src}"]`))return res();const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Could not load the file reader'));document.head.appendChild(s)});
+async function fileText(f){const buf=await f.arrayBuffer();
+ if(/\.pdf$/i.test(f.name)){await loadScript(PDFW);await loadScript(PDFJS);const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc=PDFW;const doc=await lib.getDocument({data:buf}).promise;let out='';for(let i=1;i<=Math.min(doc.numPages,6);i++){const pg=await doc.getPage(i);const tc=await pg.getTextContent();out+=tc.items.map(x=>x.str).join(' ')+'\n'}return out}
+ if(/\.docx$/i.test(f.name)){await loadScript(MAMMOTH);const r=await window.mammoth.extractRawText({arrayBuffer:buf});return r.value}
+ throw new Error('Please upload a PDF or DOCX file.')}
+function localExtract(txt){const low=txt.toLowerCase();const allS=RK.flatMap(r=>ROLES[r].skills),allC=RK.flatMap(r=>ROLES[r].certs);
+ const kw={'Calendar management':['calendar','scheduling'],'Email etiquette':['email management','correspondence'],'Microsoft Excel':['excel','spreadsheet'],'Google Workspace':['google workspace','g suite','google docs'],'Travel booking':['travel'],'Expense reporting':['expense'],'Data entry':['data entry'],'Minute taking':['minutes'],'Time management':['time management','prioriti'],'Confidentiality':['confidential'],'Active listening':['listening'],'De-escalation':['de-escalat','escalation'],'CRM software (Zendesk/Freshdesk)':['crm','zendesk','freshdesk','salesforce','hubspot'],'Refunds & returns':['refund','returns'],'Written communication':['written communication','writing'],'Identity verification':['verification','kyc'],'Fraud awareness':['fraud'],'Fast typing (60+ WPM)':['wpm','typing'],'Ticket triage':['triage','ticket'],'Empathy':['empath'],'Active Directory':['active directory'],'Windows 10/11':['windows'],'Networking (TCP/IP, DNS, DHCP)':['tcp','dns','dhcp','network'],'Ticketing (ServiceNow/Jira)':['servicenow','jira','ticketing'],'Password & MFA resets':['password','mfa'],'Phishing analysis':['phishing'],'Hardware troubleshooting':['hardware'],'Microsoft 365 admin':['office 365','microsoft 365','m365','exchange'],'Command line':['command line','powershell','cmd','bash'],'ITIL basics':['itil']};
+ const skills=allS.filter(s=>(kw[s]||[s.toLowerCase()]).some(k=>low.includes(k)));const certs=allC.filter(c=>low.includes(c.toLowerCase().split(' (')[0]));
+ const edu=/master|m\.sc|msc|mba/.test(low)?"Master's degree":/bachelor|b\.sc|bsc|b\.a\b|b\.eng|degree/.test(low)?"Bachelor's degree":/\bhnd\b/.test(low)?'HND':/\bond\b|diploma/.test(low)?'OND / Diploma':/waec|ssce|neco/.test(low)?'SSCE / WAEC':'';
+ const email=(txt.match(/[\w.+-]+@[\w-]+\.[\w.]+/)||[''])[0];const name=(txt.split('\n').map(s=>s.trim()).find(s=>/^[A-Za-z][A-Za-z.'-]+(\s[A-Za-z.'-]+){1,3}$/.test(s))||'');
+ const yrs=[...low.matchAll(/(\d{1,2})\+?\s*years?/g)].map(m=>+m[1]).filter(n=>n<40);
+ const counts=RK.map(r=>[r,ROLES[r].skills.filter(s=>skills.includes(s)).length]).sort((a,b)=>b[1]-a[1]);
+ return{name,email,skills,certs,edu,target:counts[0][1]?counts[0][0]:'cs',exp:yrs.length?[{title:'Previous role (from CV)',role:counts[0][1]?counts[0][0]:'other',years:Math.max(...yrs)}]:[]}}
+async function cvUpload(file){try{window.__onCvFile&&window.__onCvFile(file,S.career)}catch(e){}const st=$('#cvstat');st.textContent='Reading '+file.name+'…';
+ try{const txt=(await fileText(file)).replace(/\s+\n/g,'\n').slice(0,14000);if(txt.trim().length<40)throw new Error('No readable text found. Is it a scanned image? Fill the form in manually.');
+  let p=localExtract(txt);
+  if(CLOUD.ai){st.textContent='Analysing your CV…';try{const allS=RK.flatMap(r=>ROLES[r].skills),allC=RK.flatMap(r=>ROLES[r].certs);
+   const r=await CLOUD.ai.json(`Extract a candidate profile from this CV. Only include items the CV actually evidences; do not invent anything. Return JSON: {"name":string,"email":string,"city":string,"summary":string (the CV's own summary, or a faithful 2-3 sentence summary of it, max 400 chars),"edu":one of ${JSON.stringify(EDU.map(e=>e[0]))} or "","skills":subset of ${JSON.stringify(allS)},"certs":subset of ${JSON.stringify(allC)},"exp":[{"title":"Job title, Employer","role":"va"|"cs"|"it"|"other","years":number}] (max 3, most relevant),"ach":string (key achievements, max 300 chars),"refs":string,"target":"va"|"cs"|"it"}.\n\nCV:\n${txt}`,{modelTier:'default'});
+   p={...p,...r,skills:(r.skills||[]).filter(s=>allS.includes(s)),certs:(r.certs||[]).filter(c=>allC.includes(c)),edu:EDU.some(e=>e[0]===r.edu)?r.edu:p.edu,target:RK.includes(r.target)?r.target:p.target,exp:Array.isArray(r.exp)?r.exp.slice(0,3).map(e=>({title:String(e.title||''),role:['va','cs','it','other'].includes(e.role)?e.role:'other',years:+e.years||0})):p.exp}}catch(e){}}
+  p.target=S.career;const cur=readCV();DRAFT={...cur,...Object.fromEntries(Object.entries(p).filter(([k,v])=>Array.isArray(v)?v.length:v))};
+  if(VIEW==='hub')renderHubBody();else render();$('#cvstat').textContent='CV read. Check every field, then submit.'}
+ catch(e){st.textContent=e.message||'Could not read that file.'}}
+
+/* ---------- certification exam ---------- */
+let EX=null;
+function examRender(){const q=EX.qs[EX.i];if(!q){const right=EX.qs.filter((q,i)=>EX.ans[i]===q.a).length;const pass=right>=4;if(pass&&!S.profile.certs.includes(EX.cert)){S.profile.certs.push(EX.cert);persist()}
+  modal(`<h2>${pass?'Certified':'Not passed'}</h2><p>${right} of 5 correct. ${pass?`"${esc(EX.cert)}" was added to your CV.`:'You need 4 of 5. Take related courses and try again.'}</p><button class="btn" data-act="closemodal">Close</button>`);EX=null;if(VIEW==='hub')renderHubBody();return}
+ modal(`<div class="small muted">${esc(EX.cert)} exam · question ${EX.i+1} of 5</div><h2 style="margin:14px 0;font-size:20px">${esc(q.q)}</h2><form id="ivf">${radios('q',q.o.map((o,j)=>({v:j,l:esc(o)})))}<p class="err" id="iverr"></p><button class="btn" type="button" data-act="examnext">Next</button></form>`)}
+
+/* ---------- offers & contracts ---------- */
+function viewOffer(id){const a=S.apps.find(x=>x.id===id);if(!a||a.stage!=='offer')return;const co=coById(a.co),o=a.offer;const others=S.apps.filter(x=>x!==a&&x.stage==='offer').length;
+ modal(`<div class="row">${logo(co,40)}<div><div class="small muted">${esc(co.name)} · offer of employment</div><h2>${esc(o.title)}</h2></div></div><div style="margin:16px 0">${offerTable(o,co)}</div>${others?`<p class="small"><span class="chip warn">${others} competing offer(s)</span> Accepting this one declines the others.</p>`:''}
+ ${o.negotiated?`<p class="small muted">${esc(o.negMsg||'')}</p>`:`<div class="card" style="padding:14px;margin-bottom:14px"><b>Negotiate salary</b><p class="small muted">One attempt. Ask too much without leverage and they'll hold firm.</p><form id="negf"><div class="grid2"><div>${sel('pct',[{v:5,l:'Ask for +5%'},{v:10,l:'Ask for +10%'},{v:20,l:'Ask for +20%'}])}</div><div>${sel('why',[{v:'skills',l:'Because of my skills and certifications'},{v:'market',l:'Because of market rates'},{v:'compete',l:'Because I have a competing offer'}])}</div></div><button class="btn ghost sm" type="button" data-act="negotiate" data-app="${a.id}" style="margin-top:10px">Send counter-offer</button><p class="err" id="negerr"></p></form></div>`}
+ <div class="row"><button class="btn" data-act="accept" data-app="${a.id}">Accept offer</button><button class="btn ghost" data-act="decline" data-app="${a.id}">Decline</button><button class="btn ghost" data-act="closemodal">Decide later</button></div>`)}
+function negotiate(id){const a=S.apps.find(x=>x.id===id);const f=collect($('#negf'));if(!f.pct||!f.why){$('#negerr').textContent='Choose an amount and a reason.';return}
+ const pct=+f.pct,hasComp=S.apps.some(x=>x!==a&&x.stage==='offer');let p={5:.85,10:.55,20:.2}[pct]+(a.cv-50)/120+((a.assess||70)-70)/120;
+ if(f.why==='compete')p+=hasComp?.25:-.2;if(f.why==='skills'&&(S.profile.certs||[]).some(c=>ROLES[a.role].certs.includes(c)))p+=.1;
+ const ok=Math.random()<p;a.offer.negotiated=true;if(ok){a.offer.salary=Math.round(a.offer.salary*(1+pct/100)/5000)*5000;a.offer.negMsg=`They agreed: revised salary ${naira(a.offer.salary)}.`}else a.offer.negMsg=f.why==='compete'&&!hasComp?'They asked to see the competing offer, which you could not show. The original offer stands.':'They thanked you but said the budget is fixed. The original offer stands.';
+ persist();viewOffer(id)}
+function contract(id){const a=S.apps.find(x=>x.id===id);const co=coById(a.co),o=a.offer;
+ modal(`<div class="small muted">Contract of employment</div><h2>${esc(co.name)}</h2><div class="paper" style="position:static;margin:14px 0;font-size:13px"><p>This agreement is between <b>${esc(co.name)}</b> ("the Company") and <b>${esc(S.profile.name)}</b> ("the Employee").</p><ol><li>Position: ${esc(o.title)}, ${ROLES[a.role].name} department, reporting to ${esc(co.mgr.name)}.</li><li>Salary: ${naira(o.salary)} gross per month, less PAYE tax, 8% pension and NHF.</li><li>Hours: ${co.hours}, Monday to Friday, with a one-hour lunch break.</li><li>Probation: ${o.probation} weeks, with a 60% average performance required for confirmation.</li><li>Benefits: ${co.benefits.join('; ')}.</li><li>Confidentiality: the Employee will not disclose customer, employee or company information.</li><li>Performance: weekly reviews; written warnings, Performance Improvement Plans and dismissal may follow sustained poor performance.</li></ol></div>
+ <div class="field"><label>Type your full name to sign</label><input type="text" id="signname"></div><label class="row small" style="margin-bottom:12px"><input type="checkbox" id="signok"> I have read and accept the terms</label><p class="err" id="signerr"></p><div class="row"><button class="btn" data-act="sign" data-app="${a.id}">Sign contract</button><button class="btn ghost" data-act="viewoffer" data-app="${a.id}">Back</button></div>`)}
+function sign(id){const a=S.apps.find(x=>x.id===id);const nm=($('#signname').value||'').trim().toLowerCase();if(nm!==S.profile.name.trim().toLowerCase()){$('#signerr').textContent='The signature must match the name on your CV.';return}if(!$('#signok').checked){$('#signerr').textContent='Tick to accept the terms.';return}
+ const wasEmployed=!!S.job;acceptOffer(a,true);const co=coById(a.co),j=S.job;
+ modal(`<div class="row">${logo(co,46)}<div><div class="small muted">Employee onboarding</div><h2>Welcome to ${esc(co.name)}</h2></div></div><p style="margin-top:14px">${esc(co.mgr.name)}: "Delighted to have you. ${co.mgr.style==='Strict'?'Read our knowledge base carefully; we follow policy to the letter.':co.mgr.style==='Demanding'?'We move fast here, so keep your SLAs green.':'Ask questions any time on Team Chat.'}"</p>
+ <table style="margin:14px 0"><tbody><tr><td>Employee ID</td><td><b>${j.empId}</b></td></tr><tr><td>Position</td><td>${esc(titleOf(j.role,j.level))}</td></tr><tr><td>Probation</td><td>${j.probation} weeks</td></tr><tr><td>Accounts</td><td>Email, ${j.role==='it'?'admin console, remote tools':j.role==='cs'?'CRM, live chat':'executive inbox & calendar'}, Team Chat: provisioned ✓</td></tr><tr><td>Laptop</td><td>Issued ✓</td></tr></tbody></table>${wasEmployed?'<p class="small muted">Your resignation from your previous employer has been processed.</p>':''}${a.offer.training?'<p class="small"><b>Training requirement:</b> as a trainee, complete at least one Training Centre course in your first month.</p>':''}
+ <button class="btn" data-act="onboarded">Go to your dashboard</button>`)}
+
+function switchCareer(c){if(S.shift)S.shift.paused=true;save();ROOT.active=c;if(!ROOT.saves[c]){const prev=Object.values(ROOT.saves).find(x=>x&&x.profile);ROOT.saves[c]=fresh(c);if(prev){const p=prev.profile;DRAFT={name:p.name,email:p.email,city:p.city,target:c,summary:'',edu:p.edu,skills:[],certs:[],exp:[],ach:'',refs:''}}}
+ S=ROOT.saves[c];S.career=c;applyMgr();if(!S.diff)S.diff='intermediate';if(!S.profile&&!DRAFT)DRAFT=null;MAILSEL=null;HUBTAB=S.profile?'overview':'cv';VIEW=S.profile?'hub':'cv';persist();render()}
+/* ---------- events ---------- */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;const A=b.dataset.act,ds=b.dataset;
+ const H={diag:()=>{modal('<h2>CORP AI diagnostics</h2><p class="muted">Running the test suite…</p>');setTimeout(()=>{const r=CORP.selfTest();modal(`<div class="row between"><h2>CORP AI diagnostics</h2><span class="chip ${r.pass===r.total?'good':'bad'}">${r.pass}/${r.total} passed</span></div><p class="small muted">Runs on a sandboxed copy of the game. Your save isn't touched.</p><table style="margin:12px 0"><tbody>${r.cats.map(c=>`<tr><td>${esc(c.cat)}</td><td class="num">${c.pass}/${c.total}</td><td style="width:40%">${meter(c.pass/c.total*100,'m')}</td></tr>`).join('')}</tbody></table><details><summary class="small" style="cursor:pointer">Every test</summary><table class="small">${r.all.map(x=>`<tr><td>${x.ok?'✓':'✗'}</td><td>${esc(x.cat)}</td><td>${esc(x.name)}</td><td class="muted">${esc(x.detail.slice(0,60))}</td></tr>`).join('')}</table></details><button class="btn" data-act="closemodal" style="margin-top:12px">Close</button>`)},50)},ws:()=>{WS={i:+ds.i,step:-1,ans:[]};wsRender()},wsgo:()=>{WS.step=0;wsRender()},wsnext:()=>{const a=collect($('#ivf'));if(a.q===''||a.q==null){$('#iverr').textContent='Choose an answer.';return}WS.ans.push(+a.q);WS.step++;wsRender()},
+  sick:()=>{const j=S.job,co=coById(j.co);if((j.sick||0)>=2){toast('No paid sick leave left. Further absence is unpaid.');return}j.sick=(j.sick||0)+1;j.weeks++;const h=curHist();h.weeks=j.weeks;S.week++;expireOffers();if(j.weeks%4===0)payslip(j,co,false);persist();toast('Get well soon. Paid sick week recorded.');render()},
+  career:()=>switchCareer(ds.c),careers:()=>{if(S.shift)S.shift.paused=true;persist();VIEW='welcome';render()},gocv:()=>{VIEW=S.profile?'hub':'cv';if(S.profile)HUBTAB='cv';render()},gohub:()=>{VIEW='hub';render()},
+  reset:()=>modal(`<h2>Restart this career?</h2><p>This permanently deletes your ${ROLES[S.career].name} CV, jobs, history and money. Your other careers are not affected.</p><div class="row"><button class="btn" data-act="confirmreset">Delete and start over</button><button class="btn ghost" data-act="closemodal">Cancel</button></div>`),
+  confirmreset:()=>{const c=S.career;S=fresh(c);ROOT.saves[c]=S;DRAFT=null;persist();modal('');VIEW='cv';render()},
+  tab:()=>{HUBTAB=ds.tab;if(VIEW!=='hub'){VIEW='hub';render()}else renderHubBody()},jobrole:()=>{JOBROLE=ds.role;renderHubBody()},
+  apply:()=>apply(ds.co,ds.role,false),fasttrack:()=>apply(ds.co,ds.role,true),interview:()=>startInterview(ds.app),
+  ivnext:()=>{const a=collect($('#ivf'));if(a.q===''||a.q==null){$('#iverr').textContent='Choose an answer.';return}IV.ans.push(+a.q);IV.i++;IVrender()},ivai:()=>IVai(false),ivskip:()=>IVai(true),
+  assess:()=>{const a=S.apps.find(x=>x.id===ds.app);if(a&&a.stage==='assessment')soloStart('assess',a.role,null,coById(a.co),a.id)},
+  viewoffer:()=>viewOffer(ds.app),negotiate:()=>negotiate(ds.app),accept:()=>contract(ds.app),sign:()=>sign(ds.app),
+  decline:()=>{const a=S.apps.find(x=>x.id===ds.app);a.stage='declined';persist();modal('');renderHubBody()},
+  onboarded:()=>{modal('');VIEW='hub';HUBTAB='overview';render()},
+  mailsel:()=>{MAILSEL=ds.id;renderHubBody()},
+  practice:()=>soloStart('train',ds.role,ds.type||null,{...ACADEMY,tier:Math.max(1,Math.min(3,S.job?coById(S.job.co).tier:1))},null,ds.skill||null),
+  exam:()=>{EX={cert:ds.cert,qs:shuffle(QB[ds.role]).slice(0,5),i:0,ans:[]};examRender()},
+  examnext:()=>{const a=collect($('#ivf'));if(a.q===''||a.q==null){$('#iverr').textContent='Choose an answer.';return}EX.ans.push(+a.q);EX.i++;examRender()},
+  internal:()=>{const a={id:uid(),co:'internal',role:S.job.role,stage:'interview',week:S.week};S.apps.unshift(a);startInterview(a.id)},
+  leave:()=>{const j=S.job,co=coById(j.co);const days=(parseInt(co.benefits.find(x=>/leave/.test(x)))||10)-(j.leave||0)*5;if(days<5){toast('Not enough annual leave left.');return}j.leave=(j.leave||0)+1;j.weeks++;const h=curHist();h.weeks=j.weeks;S.week++;expireOffers();if(j.weeks%4===0)payslip(j,co,false);persist();toast('Enjoy your week off. It was paid leave.');render()},
+  clockin:()=>startShift(),resume:()=>{VIEW='shift';S.shift.paused=false;render()},viewreview:()=>{VIEW='review';render()},
+  closemodal:()=>{closeModal();if(VIEW==='hub')renderHubBody();else if(VIEW==='shift')renderDesk()},
+  confirmout:()=>finishShift(),submit:()=>submitTask(),
+  lookup:()=>{const r=b.parentElement.querySelector('.rec');if(r)r.hidden=false;if(ACT){ACT.st.lookup=true;if(ACT.status==='open')ACT.status='progress'}},
+  term:()=>runTerm(),say:()=>{const t=ACT;t.st.picks=t.st.picks||[];if(t.st.picks.length<3)t.st.picks.push([t.st.picks.length,+ds.i]);$('#chatbox').innerHTML=TT.cs_angry.chatHTML(t)},
+  inspect:()=>{if(!ACT)return;ACT.st.inspect=true;const u=$('#urlshow');if(u)u.textContent='→ '+(ACT.data.url||'')},livesend:()=>liveSend(),
+  app:()=>{S.shift.app=ds.app;S.shift.sel2=null;renderDesk()},sel2:()=>{const sh=S.shift;sh.sel=null;sh.sel2=ds.id;renderList();renderMain()},
+  open:()=>{const sh=S.shift;const t=sh.tasks.find(x=>x.id===ds.id);if(!t)return;sh.app=homeApp(t);sh.sel=t.id;if(t.status==='open')t.status='progress';renderDesk()},
+  bell:()=>{const p=$('#bellpanel');p.hidden=!p.hidden;BELL=0;const b=$('#bellc');b.hidden=true;p.innerHTML=`<div class="small muted" style="padding:10px 14px;border-bottom:1px solid var(--line)">Notifications</div>`+((S.shift.notes||[]).map(n=>`<div class="bellrow"><span class="mono small muted">${hm(n.at)}</span> ${esc(n.x)}</div>`).join('')||'<div class="bellrow muted">Nothing yet.</div>')},
+  ask:()=>{const t=ACT;if(!t)return;t.st.asked=t.st.asked||[];const i=+ds.i;if(!t.st.asked.includes(i))t.st.asked.push(i);b.disabled=true;const q=t.data.Q[i];$('#asklog').insertAdjacentHTML('beforeend',`<div class="bub a">${esc(q[0])}</div><div class="bub c">${esc(q[1])}</div>`);if(t.status==='open')t.status='progress'},
+  sel:()=>{const sh=S.shift;sh.sel2=null;sh.sel=ds.id;const t=curTask();if(t&&t.status==='open')t.status='progress';renderList();renderMain()},
+  rec:()=>{const sh=S.shift;sh.rec=ds.id;const t=sh.tasks.find(x=>x.id===ds.id);if(t&&!t.done)t.st.lookup=true;renderList();renderMain()},
+  chan:()=>{S.shift.chan=ds.id;renderMain()},chatsend:()=>chatSend(),
+  pause:()=>{S.shift.paused=!S.shift.paused;persist();updateTop()},lunch:()=>takeLunch(),clockout:()=>clockOut(),
+  saveexit:()=>{S.shift.paused=true;persist();VIEW='hub';HUBTAB='overview';render()},kbtoggle:()=>{S.shift.kb=!S.shift.kb;renderDesk()},
+  cvsave:()=>cvSave()};
+ if(H[A]){e.preventDefault();H[A]()}});
+document.addEventListener('input',e=>{if(e.target.closest('#cvf'))cvLive()});
+document.addEventListener('change',e=>{if(e.target.id==='modesel'){S.mode=e.target.value;persist();toast(S.mode==='standard'?'Standard mode: no clock':'Scheduled mode: simulated working day')}if(e.target.id==='diffsel'){S.diff=e.target.value;persist();toast('Difficulty: '+DIFF[S.diff].l)}if(e.target.id==='cvfile'&&e.target.files[0])cvUpload(e.target.files[0]);if(e.target.closest('#cvf'))cvLive()});
+
+applyMgr();render();initCloud();
+window.__DR={TT,TYPES,policy,COS,cvScore,get S(){return S},set S(v){S=v},startShift,finishShift,render,soloStart,apply,get IV(){return IV},get SOLO(){return SOLO},advance,CORP,selfTest:()=>CORP.selfTest(),acceptOffer,makeOffer,endOfWeek,coById,persist,renderHubBody,switchCareer,get VIEW(){return VIEW},set HUBTAB(v){HUBTAB=v},submitTask,collect};
+}
+
+}

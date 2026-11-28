@@ -1,0 +1,22 @@
+# Cloudflare Pages project. The frontend is built into ./dist; /functions are deployed as Workers.
+name = "corp-life-simulator"
+compatibility_date = "2024-11-27"
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "corp-life-db"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"   # from: npx wrangler d1 create corp-life-db
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "CVS"
+bucket_name = "corp-life-cvs"                      # private bucket: npx wrangler r2 bucket create corp-life-cvs
+
+[ai]
+binding = "AI"                                     # Workers AI (free daily allocation)
+
+[vars]
+AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+AI_DAILY_LIMIT_PER_USER = "150"
+AI_DAILY_LIMIT_TOTAL = "2000"

@@ -1,0 +1,57 @@
+/**
+ * Platform adapter. The game engine talks to `window.claude.use(name)` for
+ * persistence, identity and AI. Here those calls are backed by our own
+ * Cloudflare API, so the same engine runs on Cloudflare Pages.
+ */
+export type User = { id: string; email: string; name: string };
+
+export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; raw?: BodyInit; headers?: Record<string, string> } = {}): Promise<T> {
+  const res = await fetch(path, {
+    method: opts.method || 'GET',
+    credentials: 'same-origin',
+    headers: opts.raw ? opts.headers : { 'content-type': 'application/json', ...(opts.headers || {}) },
+    body: opts.raw ?? (opts.body !== undefined ? JSON.stringify(opts.body) : undefined),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error((data as any).error || res.statusText), { status: res.status, code: res.status === 429 ? 'rate_limited' : 'unavailable' });
+  return data as T;
+}
+
+export function installPlatform(user: User) {
+  const w = window as any;
+  w.__UID = user.id;
+
+  const db = {
+    doc: (_path: string) => ({
+      get: async () => {
+        const r = await api<{ exists: boolean; json?: string; saved?: number }>('/api/save');
+        return { exists: r.exists, data: () => (r.exists ? { json: r.json, saved: r.saved } : undefined), metadata: { fromCache: false, hasPendingWrites: false } };
+      },
+      set: async (d: { json: string; saved: number }) => { await api('/api/save', { method: 'PUT', body: { json: d.json, saved: d.saved } }); },
+    }),
+  };
+
+  const flatten = (p: unknown) => (typeof p === 'string' ? p : Array.isArray(p) ? p.map((m: any) => `${m.role}: ${m.content}`).join('\n') : String(p));
+  const sample = Object.assign(
+    async (prompt: unknown, opts: { cache?: boolean } = {}) => {
+      const r = await api<{ text: string }>('/api/ai', { method: 'POST', body: { prompt: flatten(prompt), cache: opts.cache } });
+      return { text: r.text, truncated: false };
+    },
+    {
+      json: async (prompt: unknown, opts: { cache?: boolean } = {}) => {
+        const r = await api<{ value: unknown }>('/api/ai', { method: 'POST', body: { prompt: flatten(prompt), json: true, cache: opts.cache } });
+        return r.value;
+      },
+    }
+  );
+
+  w.claude = {
+    use: async (name: string) => (name === 'db' ? db : name === 'user' ? { id: async () => user.id } : name === 'sample' ? sample : null),
+  };
+
+  // Keep a private copy of every uploaded CV in R2 (the engine parses it locally).
+  w.__onCvFile = (file: File, career: string) => {
+    if (file.size > 2 * 1024 * 1024) return;
+    fetch(`/api/cv?career=${encodeURIComponent(career)}`, { method: 'POST', body: file, credentials: 'same-origin', headers: { 'x-filename': file.name } }).catch(() => {});
+  };
+}

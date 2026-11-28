@@ -1,0 +1,56 @@
+# Development log
+
+## 2026-11-28: v1.0
+
+### Phase 1: Foundation ✅
+- Cloudflare Pages + Functions project, D1 schema (`migrations/0001_init.sql`), R2 CV storage, GitHub Actions deploy.
+- Accounts: register, log in, log out, recovery code, account deletion. Sessions stored as hashes.
+- Career selection with independent profiles. Deterministic CV scoring per career. PDF/DOCX extraction (pdf.js / mammoth) plus optional AI extraction limited to evidenced skills.
+- Recruitment: screening, shortlisting, interview, career-specific assessment, offer, negotiation, contract, onboarding. Rejection emails include feedback.
+
+### Phase 2: Career environments ✅
+- Separate app sets per career. 35 task types across Customer Care, IT and VA.
+- Free-text customer chat graded by deterministic rules. Diagnostic terminal. Q&A troubleshooting.
+
+### Phase 3: Corporate environment ✅
+- Dashboard (KPIs against targets, priorities, manager task board, project status, IT system status).
+- Mail, Calendar, Meetings (stand-up, minutes), Files (folders, classification, previews), Spreadsheet (safe formula parser), Directory/CRM, Chat with channels and DMs, Notifications centre.
+
+### Phase 4: CORP AI ✅ (first version)
+- World memory, personas, intent detection, knowledge-base retrieval, customer simulator, adaptive task selection, projects, company events.
+- LLM gateway with quota, cache and silent fallback. AI never sets scores, pay, promotions or records.
+
+### Phase 5: Career development ✅
+- Weekly and monthly reviews, probation, warnings, PIP, dismissal, promotions, internal vacancies, payslips (PAYE, pension, NHF), bonuses, annual and sick leave, courses, certifications, workshops.
+
+### Phase 6: Finalisation (partial)
+- ✅ Automated tests: every task type scores 100% with correct answers; random-answer sweeps; full career flow; API auth, isolation, CSRF, file-type and deletion checks against local D1/R2.
+- ⏳ Not done: mobile layout (desktop only for now), load testing, AI quota testing against live Workers AI, hourly-pay contracts.
+
+## 2026-11-28: v1.1, CORP AI v2
+- Scored intent classification (12 intents), stemmed and synonym-aware knowledge-base retrieval weighted by how rare each term is.
+- Message analysis understands negation ("I can't refund" is a refusal, not an action), rudeness, copy-paste replies and over-promising.
+- Customer simulator: 6 scripts, varied lines, patience and walk-outs, returning customers start angrier.
+- Free-text interview answers graded by deterministic rubrics. An LLM (if available) only rewords the feedback.
+- Manager notices three-week trends.
+- Self-test suite `CORP.selfTest()` (93 checks across 10 areas), also runnable in-game from Overview › Settings › Run CORP AI diagnostics. 93/93 on 10 consecutive runs.
+- Fixed: chat scores were capped at 68% for scripts without verification; self-referencing spreadsheet cells now return #CYCLE.
+
+## 2026-11-28: v1.2, bug hunt
+Simulated 34-week careers in all three professions (about 100 weeks of play): hiring, probation, warnings, PIP, dismissal, re-hiring, promotions, payslips, bonuses, projects, management changes. Plus 18 scenario tests through the real UI (full shifts graded through every task form, reload mid-shift, resume, leave, sick leave, offer expiry, internal promotion, dismissal).
+
+Fixed:
+- A weekly review could announce a PIP and a dismissal at the same time. Probation and PIP outcomes are now decided before any new PIP.
+- A company that fired you could rehire you immediately. There is now a 12-week block with an explanation in the rejection email.
+- Dismissal or resignation mid-month paid nothing for those weeks. A pro-rata final payslip is now issued.
+- Job offers never expired. Unanswered offers now lapse, with an email.
+- No message when you reach a company's most senior role. Players are now told that larger firms can take them further.
+- Mid-shift progress could be lost on reload. The game now autosaves locally every 15 game minutes.
+- Notifications covered the knowledge panel during shifts.
+
+Results: 35/35 task types score 100% with correct answers; 0 crashes in random-answer sweeps; 0 invariant violations over 102 simulated weeks; 18/18 UI scenarios; CORP AI 93/93 (10 consecutive runs).
+
+## Next
+1. Mobile-responsive desktop (stacked apps, bottom dock).
+2. More scenario packs per career, and recurring meetings with agendas.
+3. Server-side validation of weekly results (anti-tamper) by moving HR calculations into the API.

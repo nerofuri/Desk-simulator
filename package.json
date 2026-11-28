@@ -1,0 +1,32 @@
+{
+  "name": "corp-life-simulator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "typecheck:api": "tsc -p functions/tsconfig.json --noEmit",
+    "preview": "npm run build && wrangler pages dev dist",
+    "db:migrate:local": "wrangler d1 migrations apply corp-life-db --local",
+    "db:migrate": "wrangler d1 migrations apply corp-life-db --remote",
+    "db:backup": "wrangler d1 export corp-life-db --remote --output=backup-$(date +%Y%m%d).sql",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name corp-life-simulator"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241127.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.15",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.11",
+    "wrangler": "^3.91.0"
+  }
+}
