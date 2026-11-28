@@ -76,3 +76,14 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 - Shift auto-pauses when the tab is hidden or after 2/5/10 idle minutes (or never); clock jumps are capped.
 - Pause button moved next to the clock; phone top bar fixed.
 - AI system line now includes a 2-sentence description of the game.
+
+## Career 4: AI Training & Data Operations
+- New career (`ai`) with 10-level ladder (AI Training Intern → Head of AI Training Operations); higher-tier firms allow higher titles.
+- 8 new AI companies (c19–c26) plus Meridian Health and Orbital Cloud now hire AI trainers. Original logo marks.
+- 12 task types, all deterministically graded: labelling (support/intent), entity tagging, image box review, transcript check (browser speech), response evaluation, side-by-side comparison, fact-checking against source docs, prompt lab with live test runs, QA of colleagues' batches, bias & safety review, dataset cleaning, model-error analysis (sheet).
+- Five simulated models with consistent weaknesses (Sage-1, Iris Vision, Echo Voice, Scholar Research, Relay Assist).
+- Apps: AI Workspace, Annotation Studio, Model Evaluation, Prompt Lab, QA Portal, Dataset Manager, Training Academy, AI Knowledge Base (company-specific guidelines), Performance metrics.
+- Recruitment: screen → data literacy → classification → response evaluation → fact-check → annotation → interview/panel, scaled by tier; AI-specific interview bank.
+- Training Academy: 11 lessons with examples and checks; some unlock work. Certifications unlock work too.
+- Projects, teams, departments, objectives, dilemmas (quality vs target) and stakeholder calls for the career.
+- Server: `ai` accepted for records and CVs; cvs CHECK constraint upgraded (migration 0003, also auto-applied on first AI CV upload).

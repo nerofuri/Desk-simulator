@@ -43,7 +43,7 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
           <p className="lead">A realistic office simulator. Apply with your CV, get hired on merit, then handle real customer, IT and executive work, graded on company policy.</p>
         </div>
         <div className="auth-careers"><span><i />Customer Care</span><span><i />IT Help Desk</span><span><i />Virtual Assistant</span></div>
-        <div className="auth-stats"><div><b>38</b><span>kinds of real work</span></div><div><b>18</b><span>companies, 5 tiers</span></div><div><b>7</b><span>career levels</span></div></div>
+        <div className="auth-stats"><div><b>50</b><span>kinds of real work</span></div><div><b>26</b><span>companies, 4 careers</span></div><div><b>10</b><span>career levels</span></div></div>
         <div className="auth-desk" aria-hidden="true">
           <div className="bar"><i /><i /><i /><span>Corvane Bank · Help Desk · 10:42</span></div>
           <div className="body">

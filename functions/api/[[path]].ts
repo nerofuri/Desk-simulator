@@ -151,9 +151,24 @@ async function restoreBackup({ env, user, url }: Ctx) {
 }
 
 /* ---------- CVs: private R2, validated by magic bytes ---------- */
+/* The original cvs table only allowed cs/it/va. Rebuild it once (keeping every row) so the AI career can store CVs. */
+let cvTableOk = false;
+async function ensureCvCareers(env: Env) {
+  if (cvTableOk) return;
+  const t = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cvs'").first<{ sql: string }>();
+  if (t && /CHECK\s*\(career IN \('cs','it','va'\)\)/.test(t.sql)) {
+    await env.DB.batch([
+      env.DB.prepare(`CREATE TABLE cvs_new (user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, career TEXT NOT NULL CHECK (career IN ('cs','it','va','ai')), r2_key TEXT NOT NULL, filename TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, uploaded_at INTEGER NOT NULL, PRIMARY KEY (user_id, career))`),
+      env.DB.prepare('INSERT INTO cvs_new SELECT user_id, career, r2_key, filename, mime, size, uploaded_at FROM cvs'),
+      env.DB.prepare('DROP TABLE cvs'),
+      env.DB.prepare('ALTER TABLE cvs_new RENAME TO cvs'),
+    ]);
+  }
+  cvTableOk = true;
+}
 async function uploadCv({ req, env, user, url }: Ctx) {
   const career = url.searchParams.get('career') || '';
-  if (!['cs', 'it', 'va'].includes(career)) return fail(400, 'Unknown career.');
+  if (!['cs', 'it', 'va', 'ai'].includes(career)) return fail(400, 'Unknown career.');
   const len = Number(req.headers.get('content-length') || 0);
   if (len > MAX_CV_BYTES) return fail(413, 'CVs must be 2 MB or smaller.');
   const buf = new Uint8Array(await req.arrayBuffer());
@@ -163,6 +178,7 @@ async function uploadCv({ req, env, user, url }: Ctx) {
   if (!isPdf && !isZip) return fail(415, 'Only PDF and DOCX files are accepted.');
   const mime = isPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const filename = (req.headers.get('x-filename') || `cv.${isPdf ? 'pdf' : 'docx'}`).replace(/[^\w.\- ]/g, '').slice(0, 100);
+  if (career === 'ai') await ensureCvCareers(env);
   const key = `cvs/${user!.id}/${career}.${isPdf ? 'pdf' : 'docx'}`;
   await env.CVS.put(key, buf, { httpMetadata: { contentType: mime } });
   await env.DB.prepare(
@@ -236,7 +252,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
 }
 
 /* ---------- short system line (no long game guide, to keep requests small) ---------- */
-const BASE_RULES = 'Desk Simulator is an office-career game set mostly in Nigeria: the player works Customer Support, IT Help Desk or Virtual Assistant jobs at fictional companies, handling tickets, chats, emails and meetings under each company\'s own policies. You voice the customers, colleagues and managers they deal with; people react realistically to what the player actually writes and never do the player\'s work for them. Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
+const BASE_RULES = 'Desk Simulator is an office-career game set mostly in Nigeria: the player works Customer Support, IT Help Desk, Virtual Assistant or AI Training & Data Operations jobs at fictional companies, handling tickets, chats, emails, meetings and AI evaluation work under each company\'s own policies. You voice the customers, colleagues and managers they deal with; people react realistically to what the player actually writes and never do the player\'s work for them. Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
 
 /* ---------- AI gateway ---------- */
 async function ai({ req, env, user, ctx }: Ctx) {
@@ -295,7 +311,7 @@ async function ensureRecordTables(env: Env) {
   ]);
   recordTablesReady = true;
 }
-const CAREERS = new Set(['cs', 'it', 'va']);
+const CAREERS = new Set(['cs', 'it', 'va', 'ai']);
 const clip = (v: unknown, n: number) => String(v ?? '').slice(0, n);
 const int = (v: unknown, lo: number, hi: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; };
 async function putRecord({ req, env, user }: Ctx) {
@@ -349,8 +365,8 @@ const routes: [string, RegExp, Handler, boolean][] = [
   ['POST', /^\/api\/save\/backups\/\d+\/restore$/, async c => restoreBackup({ ...c, url: new URL(c.url.toString().replace(/\/restore$/, '')) }), true],
   ['GET', /^\/api\/cv$/, listCvs, true],
   ['POST', /^\/api\/cv$/, uploadCv, true],
-  ['GET', /^\/api\/cv\/(cs|it|va)$/, downloadCv, true],
-  ['DELETE', /^\/api\/cv\/(cs|it|va)$/, deleteCv, true],
+  ['GET', /^\/api\/cv\/(cs|it|va|ai)$/, downloadCv, true],
+  ['DELETE', /^\/api\/cv\/(cs|it|va|ai)$/, deleteCv, true],
   ['DELETE', /^\/api\/account$/, deleteAccount, true],
   ['POST', /^\/api\/ai$/, ai, true],
   ['GET', /^\/api\/ai\/status$/, aiStatus, true],
