@@ -1,4 +1,4 @@
-/* Desk Simulator SIMULATOR game engine. boot() runs the simulation inside #app; platform services come from window.claude (src/platform.ts). */
+/* Desk Simulator game engine. boot() runs the simulation inside #app; platform services come from window.claude (src/platform.ts). */
 // @ts-nocheck
 export function boot(){
 {
@@ -705,7 +705,7 @@ function soloStart(kind,role,type,co,appId,skill){const pol=policy(co);if(kind==
  const ctx={co,pol,tier:co.tier,level:0,you:S.profile.name,boss:co.ceo,ceo:co.ceo};const g=TT[type].gen(ctx);
  const t={id:uid(),type,...g,st:{},pol,you:S.profile.name,arrive:0,sla:999,status:'progress'};
  SOLO={kind,role,co,t,appId,skill};ACT=t;
- $('#modal').innerHTML=`<div class="modal"><div class="card" style="width:min(1180px,100%);padding:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;max-height:calc(100vh - 60px)"><div style="overflow:auto;padding:22px" id="solomain"></div><div style="overflow:auto;border-left:1px solid var(--line)">${kbHTML(role,co,pol)}</div></div></div>`;
+ $('#modal').innerHTML=`<div class="modal"><div class="card solo" style="width:min(1180px,100%);padding:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;max-height:calc(100vh - 60px)"><div style="overflow:auto;padding:22px" id="solomain"></div><div style="overflow:auto;border-left:1px solid var(--line)">${kbHTML(role,co,pol)}</div></div></div>`;
  renderSolo()}
 function renderSolo(){const{t,kind,co}=SOLO;$('#solomain').innerHTML=`<div class="row between"><div><div class="small muted">${kind==='assess'?'Practical assessment · '+esc(co.name):'Training course · '+esc(SOLO.skill||'Practice')}</div><h2>${esc(t.title)}</h2></div><button class="btn ghost sm" data-act="closemodal">Exit</button></div><div style="margin-top:14px">${taskSheet(t,true)}</div>`;bindTaskInputs()}
 async function soloDone(res){const{kind,role,co,appId,skill}=SOLO;
@@ -1427,7 +1427,7 @@ function takeLunch(){const sh=S.shift;if(sh.lunch)return;sh.lunch=true;const t0=
 function clockOut(){const sh=S.shift;const left=sh.tasks.filter(t=>!t.done).length;
  if(left)modal(`<h2>Clock out early?</h2><p>${left} task${left>1?'s are':' is'} unfinished (including any not yet arrived). Unfinished work scores 0 and counts against reliability.</p><div class="row"><button class="btn" data-act="confirmout">Clock out anyway</button><button class="btn ghost" data-act="closemodal">Keep working</button></div>`);
  else finishShift()}
-function finishShift(){const sh=S.shift;if(!sh)return;const co=coById(sh.co);modal('');
+function finishShift(){const sh=S.shift;if(!sh)return;const tb=$('#toasts');if(tb)tb.innerHTML='';const co=coById(sh.co);modal('');
  const done=sh.tasks.filter(t=>t.done),all=sh.tasks;const score=avg(all.map(t=>t.done?t.done.score:0));
  const docT=done.filter(t=>t.done.doc!=null);
  const metrics=[['Quality of decisions',avg(done.map(t=>t.done.raw))],['Completion',Math.round(done.length/all.length*100)],['SLA compliance',done.length?Math.round(done.filter(t=>!t.done.breached).length/done.length*100):0],['Documentation',docT.length?Math.round(docT.filter(t=>t.done.doc).length/docT.length*100):100]];
@@ -1511,7 +1511,7 @@ const homeApp=t=>{const r=S.shift.role;const m={Email:'mail',Research:'mail',Cal
 function renderShiftShell(){const sh=S.shift,co=coById(sh.co);
  $('#app').innerHTML=`<div class="top"><div class="row" style="flex-wrap:nowrap">${logo(co,32)}<div class="stat"><small>${esc(co.name)}</small><span>${esc(titleOf(sh.role,sh.level))}</span></div></div><div class="clockbox"><span id="clk" class="mono"></span><small id="prog"></small></div>${sh.ev?`<span class="chip warn">${esc(sh.ev.t)}</span>`:''}<div class="sp"></div>
  <div style="position:relative"><button class="iconbtn" data-act="bell" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0112 0c0 7 3 9 3 9H3s3-2 3-9M10 21a2 2 0 004 0"/></svg><em id="bellc" ${BELL?'':'hidden'}>${BELL}</em></button><div id="bellpanel" class="bellpanel" hidden></div></div>
- <button class="btn ghost sm" data-act="kbtoggle">Knowledge panel</button><button class="btn ghost sm" data-act="lunch" id="lunchbtn">Take lunch</button><button class="btn ghost sm" data-act="pause" id="pausebtn"></button><button class="btn ghost sm" data-act="saveexit">Save & exit</button><button class="btn mint sm" data-act="clockout">Clock out</button></div><div class="desk2" id="desk"></div>`;
+ <button class="btn ghost sm" data-act="kbtoggle">Knowledge</button><button class="btn ghost sm" data-act="lunch" id="lunchbtn">Take lunch</button><button class="btn ghost sm" data-act="pause" id="pausebtn"></button><button class="btn ghost sm" data-act="saveexit">Save & exit</button><button class="btn mint sm" data-act="clockout">Clock out</button></div><div class="desk2" id="desk"></div>`;
  renderDesk()}
 function updateTop(){const sh=S.shift;if(!sh)return;const c=$('#clk');if(!c)return;c.textContent=S.mode==='standard'?'Own pace':hm(sh.clock)+(sh.paused?' · paused':'');const d=sh.tasks.filter(t=>t.done).length,arr=sh.tasks.filter(t=>t.status!=='queued').length;$('#prog').textContent=`${d} done · ${arr-d} open · ${sh.tasks.length-arr} incoming`;$('#pausebtn').textContent=sh.paused?'Resume':'Pause';const lb=$('#lunchbtn');lb.disabled=sh.lunch||sh.clock<660||S.mode==='standard';lb.textContent=sh.lunch?'Lunch taken':'Take lunch'}
 function updateSla(){const sh=S.shift;document.querySelectorAll('[data-sla]').forEach(el=>{const t=sh.tasks.find(x=>x.id===el.dataset.sla);if(!t||t.done)return;const left=t.arrive+t.sla-sh.clock;el.textContent=left<0?'SLA breached':'Due in '+fmtMin(left);el.className='chip sla '+(left<0?'bad':left<30?'warn':'')})}
@@ -1520,9 +1520,10 @@ function dockHTML(){const sh=S.shift;const open=a=>sh.tasks.filter(t=>t.status!=
  return APPSET[sh.role].map(a=>{const b=a==='chat'?Object.values(sh.unread).reduce((x,y)=>x+y,0):['tasks','mail','desk','meet','files','sheet'].includes(a)?open(a):0;return`<button class="appbtn ${sh.app===a?'on':''}" data-act="app" data-app="${a}" title="${appName(a,sh.role)}"><svg viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[a]}</svg><span>${appName(a,sh.role)}</span>${b?`<em>${b}</em>`:''}</button>`}).join('')}
 const LISTAPPS=['tasks','mail','desk','crm','chat','meet','files','sheet'];
 function renderDesk(){const sh=S.shift,d=$('#desk');if(!d)return;const hasList=LISTAPPS.includes(sh.app);const kb=sh.kb&&sh.app!=='kb';
- d.className='desk2'+(hasList?'':' nolist')+(kb?'':' nokb');
+ const narrow=innerWidth<=1000;const hasMain=!hasList||!!(sh.sel||sh.sel2||(sh.app==='crm'&&sh.rec)||(sh.app==='chat'&&sh.chanOpen));const kbm=narrow&&sh.kbm&&sh.app!=='kb';
+ d.className='desk2'+(hasList?'':' nolist')+(kb||kbm?'':' nokb')+(hasMain?' hasmain':'')+(kbm?' kbopen':'');
  d.innerHTML=`<nav class="dock" id="dock">${dockHTML()}</nav><div class="pane" id="plist"></div><div class="pane mid" id="pmain"></div><div class="pane kb" id="pkb"></div>`;
- if(hasList)renderList();renderMain();if(kb){const co=coById(sh.co);$('#pkb').innerHTML=`<div class="panehead"><b>Knowledge base</b><button class="btn ghost sm" data-act="kbtoggle">Hide</button></div>`+kbHTML(sh.role,co,policy(co))}updateTop()}
+ if(hasList)renderList();renderMain();if(kb||kbm){const co=coById(sh.co);$('#pkb').innerHTML=`<div class="panehead"><b>Knowledge base</b><button class="btn ghost sm" data-act="kbtoggle">Hide</button></div>`+kbHTML(sh.role,co,policy(co))}updateTop()}
 function listTasks(){const sh=S.shift;return sh.tasks.filter(t=>t.status!=='queued'&&(sh.app==='tasks'||homeApp(t)===sh.app)).sort((a,b)=>(!!a.done-!!b.done)||(a.arrive+a.sla)-(b.arrive+b.sla))}
 const qItem=(t,sh)=>{const left=t.arrive+t.sla-sh.clock;return`<button class="qitem ${sh.sel===t.id?'on':''}" data-act="sel" data-id="${t.id}"><div class="t">${t.proj?'<span class="chip dark">Project</span> ':''}${esc(t.title)}</div><div class="m"><span class="mono">${t.tid}</span><span>${esc(t.from)}</span>${t.done?`<span class="chip ${t.done.score>=80?'good':t.done.score>=60?'warn':'bad'}">${t.done.status} · ${t.done.score}%</span>`:`<span class="chip">${t.status==='open'?'New':'In progress'}</span>${t.sla>=9999?'':`<span class="chip ${left<0?'bad':left<30?'warn':''}">${left<0?'Breached':fmtMin(left)}</span>`}`}</div></button>`};
 const subItem=(id,title,meta,sh)=>`<button class="qitem ${sh.sel2===id&&!sh.sel?'on':''}" data-act="sel2" data-id="${id}"><div class="t">${title}</div><div class="m">${meta}</div></button>`;
@@ -1547,7 +1548,7 @@ function records(){const sh=S.shift;const out=[];const W=CORP.world(S.job);sh.ta
  if(t.type==='it_access')out.push({k:t.id,name:d.name,kind:'Employee · '+d.dept,rows:[['Manager',d.mgr],['Open request',d.req],['Licences / owner',d.lic]]});
  if(t.type==='it_net')out.push({k:t.id,name:d.name,kind:'Employee · device '+d.pc,rows:[['Device',d.pc],['Related tickets',d.related||'None']]})});
  W.chars.forEach(c=>out.push({k:'c:'+c.id,name:c.name,kind:c.role,rows:[['Role',c.role],['Working style',c.style],['Relationship',c.rel+'/100'],['Last interaction',c.mem.length?'Week '+c.mem[c.mem.length-1].w:'None']]}));return out}
-const appHead=(title,sub='')=>`<div class="apphead"><span class="dots"><i></i><i></i><i></i></span><b>${title}</b>${sub?`<span class="muted small">${sub}</span>`:''}</div>`;
+const appHead=(title,sub='')=>`<div class="apphead">${S.shift&&LISTAPPS.includes(S.shift.app)?'<button class="mback" data-act="mback" aria-label="Back to list">‹ Back</button>':''}<span class="dots"><i></i><i></i><i></i></span><b>${title}</b>${sub?`<span class="muted small">${sub}</span>`:''}</div>`;
 function renderMain(){const sh=S.shift,el=$('#pmain');if(!el)return;const co=coById(sh.co);ACT=null;const W=CORP.world(S.job);const H=appHead(appName(sh.app,sh.role),esc(co.name));
  if(['tasks','mail','desk','meet','files','sheet'].includes(sh.app)){const t=curTask();
   if(t&&(sh.app==='tasks'||homeApp(t)===sh.app)){ACT=t;el.innerHTML=H+`<div class="taskwrap">${taskSheet(t,false)}</div>`;bindTaskInputs();if(t.st.lookup)el.querySelectorAll('.rec').forEach(r=>r.hidden=false);if(t.st.inspect){const u=$('#urlshow');if(u)u.textContent='→ '+(t.data.url||'')}return}
@@ -1692,21 +1693,22 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(
   lookup:()=>{const r=b.parentElement.querySelector('.rec');if(r)r.hidden=false;if(ACT){ACT.st.lookup=true;if(ACT.status==='open')ACT.status='progress'}},
   term:()=>runTerm(),say:()=>{const t=ACT;t.st.picks=t.st.picks||[];if(t.st.picks.length<3)t.st.picks.push([t.st.picks.length,+ds.i]);$('#chatbox').innerHTML=TT.cs_angry.chatHTML(t)},
   inspect:()=>{if(!ACT)return;ACT.st.inspect=true;const u=$('#urlshow');if(u)u.textContent='→ '+(ACT.data.url||'')},livesend:()=>liveSend(),
-  app:()=>{S.shift.app=ds.app;S.shift.sel2=null;renderDesk()},sel2:()=>{const sh=S.shift;sh.sel=null;sh.sel2=ds.id;renderList();renderMain()},
+  app:()=>{const sh=S.shift;sh.app=ds.app;sh.sel2=null;sh.chanOpen=false;if(innerWidth<=1000){sh.sel=null;sh.rec=null}renderDesk()},mback:()=>{const sh=S.shift;sh.sel=null;sh.sel2=null;sh.rec=null;sh.chanOpen=false;renderDesk()},sel2:()=>{const sh=S.shift;sh.sel=null;sh.sel2=ds.id;if(innerWidth<=1000)renderDesk();else{renderList();renderMain()}},
   open:()=>{const sh=S.shift;const t=sh.tasks.find(x=>x.id===ds.id);if(!t)return;sh.app=homeApp(t);sh.sel=t.id;if(t.status==='open')t.status='progress';renderDesk()},
   bell:()=>{const p=$('#bellpanel');p.hidden=!p.hidden;BELL=0;const b=$('#bellc');b.hidden=true;p.innerHTML=`<div class="small muted" style="padding:10px 14px;border-bottom:1px solid var(--line)">Notifications</div>`+((S.shift.notes||[]).map(n=>`<div class="bellrow"><span class="mono small muted">${hm(n.at)}</span> ${esc(n.x)}</div>`).join('')||'<div class="bellrow muted">Nothing yet.</div>')},
   ask:()=>{const t=ACT;if(!t)return;t.st.asked=t.st.asked||[];const i=+ds.i;if(!t.st.asked.includes(i))t.st.asked.push(i);b.disabled=true;const q=t.data.Q[i];$('#asklog').insertAdjacentHTML('beforeend',`<div class="bub a">${esc(q[0])}</div><div class="bub c">${esc(q[1])}</div>`);if(t.status==='open')t.status='progress'},
-  sel:()=>{const sh=S.shift;sh.sel2=null;sh.sel=ds.id;const t=curTask();if(t&&t.status==='open')t.status='progress';renderList();renderMain()},
-  rec:()=>{const sh=S.shift;sh.rec=ds.id;const t=sh.tasks.find(x=>x.id===ds.id);if(t&&!t.done)t.st.lookup=true;renderList();renderMain()},
-  chan:()=>{S.shift.chan=ds.id;renderMain()},chatsend:()=>chatSend(),
+  sel:()=>{const sh=S.shift;sh.sel2=null;sh.sel=ds.id;const t=curTask();if(t&&t.status==='open')t.status='progress';if(innerWidth<=1000)renderDesk();else{renderList();renderMain()}},
+  rec:()=>{const sh=S.shift;sh.rec=ds.id;const t=sh.tasks.find(x=>x.id===ds.id);if(t&&!t.done)t.st.lookup=true;if(innerWidth<=1000)renderDesk();else{renderList();renderMain()}},
+  chan:()=>{S.shift.chan=ds.id;S.shift.chanOpen=true;if(innerWidth<=1000)renderDesk();else renderMain()},chatsend:()=>chatSend(),
   pause:()=>{S.shift.paused=!S.shift.paused;persist();updateTop()},lunch:()=>takeLunch(),clockout:()=>clockOut(),
-  saveexit:()=>{S.shift.paused=true;persist();VIEW='hub';HUBTAB='overview';render()},kbtoggle:()=>{S.shift.kb=!S.shift.kb;renderDesk()},
+  saveexit:()=>{S.shift.paused=true;persist();VIEW='hub';HUBTAB='overview';render()},kbtoggle:()=>{const sh=S.shift;if(innerWidth<=1000)sh.kbm=!sh.kbm;else sh.kb=!sh.kb;renderDesk()},
   cvsave:()=>cvSave()};
  if(H[A]){e.preventDefault();H[A]()}});
 document.addEventListener('input',e=>{if(e.target.closest('#cvf'))cvLive()});
 document.addEventListener('change',e=>{if(e.target.id==='modesel'){S.mode=e.target.value;persist();toast(S.mode==='standard'?'Standard mode: no clock':'Scheduled mode: simulated working day')}if(e.target.id==='diffsel'){S.diff=e.target.value;persist();toast('Difficulty: '+DIFF[S.diff].l)}if(e.target.id==='cvfile'&&e.target.files[0])cvUpload(e.target.files[0]);if(e.target.closest('#cvf'))cvLive()});
 
 applyMgr();render();initCloud();
+let NARROW=innerWidth<=1000;addEventListener('resize',()=>{const n=innerWidth<=1000;if(n!==NARROW){NARROW=n;if(VIEW==='shift')renderDesk()}});
 window.__DR={TT,TYPES,policy,COS,cvScore,get S(){return S},set S(v){S=v},startShift,finishShift,render,soloStart,apply,get IV(){return IV},get SOLO(){return SOLO},advance,CORP,selfTest:()=>CORP.selfTest(),acceptOffer,makeOffer,endOfWeek,coById,persist,renderHubBody,switchCareer,get VIEW(){return VIEW},set HUBTAB(v){HUBTAB=v},submitTask,collect};
 }
 

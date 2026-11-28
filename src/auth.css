@@ -73,3 +73,6 @@
  .auth-card h2{font-size:26px}
 }
 @media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+/* account button sits above the game's bottom tab bar on phones */
+@media (max-width:1000px){.top{padding-right:58px!important}.acct-btn{bottom:auto!important;top:9px;left:auto!important;right:10px;width:38px!important;height:38px!important;font-size:13px}}
