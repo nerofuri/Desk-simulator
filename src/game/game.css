@@ -276,3 +276,14 @@ details>summary::-webkit-details-marker{display:none}
 .emptyx .emptyico svg{width:28px;height:28px}
 @media(min-width:1001px){#toasts .toast:nth-last-child(n+3){display:none}}
 @media(max-width:1000px){.clockbox #prog{display:none}.clockbox{padding:6px 10px;flex:none}.inshift .top>.chip{display:none}.top .stat{min-width:0}.top .stat span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;max-width:44vw}}
+
+/* step 2 */
+.mav.big{width:56px;height:56px;line-height:56px;font-size:19px}
+.callout{background:#fffbeb;border-left:3px solid #f59e0b}
+.ptl{display:flex;gap:0;margin-top:14px}.pst{flex:1;position:relative;padding-top:18px;font-size:12.5px;display:flex;flex-direction:column}
+.pst i{position:absolute;top:4px;left:0;width:12px;height:12px;border-radius:50%;background:#e2e8f0;border:2px solid #cbd5e1;z-index:1}
+.pst:before{content:'';position:absolute;top:10px;left:6px;right:0;height:2px;background:#e2e8f0}.pst:last-child:before{display:none}
+.pst.done i{background:#16a34a;border-color:#16a34a}.pst.done:before{background:#16a34a}.pst.now i{background:#fff;border-color:#f59e0b}
+.pipdoc{border:1px solid #fecaca;background:linear-gradient(#fff,#fff8f8)}
+.inc{padding:10px 0;border-top:1px solid var(--line,#e5e7eb)}.inc:first-of-type{border-top:0}
+.taskwrap>.card{margin-bottom:14px}
