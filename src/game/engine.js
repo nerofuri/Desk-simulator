@@ -630,7 +630,7 @@ COS.forEach((co,i)=>{const h=hashStr(co.id+'co');const t=co.tier;
  co.minAdj=((h>>>20)%3)*3-3;co.depts=t<=1?2:t*2;
 });
 const logo=(co,s=40)=>brandMark(co,s);
-const DIFF={beginner:{l:'Beginner',spm:1.6,sla:1.45},intermediate:{l:'Intermediate',spm:1.2,sla:1.2},professional:{l:'Professional',spm:.95,sla:1},expert:{l:'Expert',spm:.7,sla:.8}};
+const DIFF={beginner:{l:'Beginner',spm:3.4,sla:1.45},intermediate:{l:'Intermediate',spm:2.5,sla:1.2},professional:{l:'Professional',spm:1.9,sla:1},expert:{l:'Expert',spm:1.4,sla:.8}};
 const SKMAP={'Calendar management':'va_schedule','Email etiquette':'va_email','Microsoft Excel':'va_data','Google Workspace':'va_schedule','Travel booking':'va_travel','Expense reporting':'va_expense','Data entry':'va_data','Minute taking':'va_email','Time management':'va_triage','Confidentiality':'va_email',
  'Active listening':'cs_angry','De-escalation':'cs_angry','CRM software (Zendesk/Freshdesk)':'cs_refund','Refunds & returns':'cs_refund','Written communication':'cs_written','Identity verification':'cs_account','Fraud awareness':'cs_account','Fast typing (60+ WPM)':'cs_written','Ticket triage':'cs_tags','Empathy':'cs_angry',
  'Active Directory':'it_reset','Windows 10/11':'it_net','Networking (TCP/IP, DNS, DHCP)':'it_net','Ticketing (ServiceNow/Jira)':'it_priority','Password & MFA resets':'it_reset','Phishing analysis':'it_phish','Hardware troubleshooting':'it_net','Microsoft 365 admin':'it_access','Command line':'it_net','ITIL basics':'it_priority'};
@@ -1212,7 +1212,7 @@ CORP.kbSearch=(txt,role,co)=>{if(!co&&!S.job)return null;co=co||coById(S.job.co)
 /* ---- message analysis: negation-aware ---- */
 CORP.analyse=(msg,cust)=>{const s=String(msg||'').toLowerCase();const F=firstName(cust.name).toLowerCase();
  const neg=/(can'?t|cannot|won'?t|unable to|not able to|no way to|nothing i can)\s+(\w+\s+){0,2}/;
- const act=/(i'?ve|i have|i will|i'?ll|let me|i am going to|i'm going to|i just)\s+(\w+\s+)?(check|update|refund|arrang|escalat|send|book|reset|process|cancel|restor|reactivat|relabel|apply|look|fix|expedit|reissue|raise|log)/;
+ const act=/(i'?ve|i have|i will|i'?ll|let me|i am going to|i'm going to|i just)\s+(\w+\s+)?(check|update|refund|arrang|escalat|send|book|reset|process|cancel|restor|reactivat|relabel|apply|look|fix|expedit|reissue|raise|log|handle|sort|replace|reship|resend|contact|chase|follow|investigat|request|dispatch|deliver|organis|organiz|get|make sure|track|call|email|credit|reverse|correct)/;
  const negAct=new RegExp(neg.source+'(check|update|refund|arrang|escalat|send|book|reset|process|cancel|restor|reactivat|help|fix)');
  return{name:new RegExp('\\b'+F+'\\b').test(s),
   empathy:/sorry|apolog|i understand|frustrat|i can see|i hear you|that must|i'?d feel|completely get/.test(s),
@@ -1220,7 +1220,7 @@ CORP.analyse=(msg,cust)=>{const s=String(msg||'').toLowerCase();const F=firstNam
   rude:/stupid|idiot|shut up|whatever|useless|go away|ridiculous customer/.test(s),
   promise:/guarantee|i promise|definitely will|free (gift|month|forever)|voucher|for free|full compensation|never happen again/.test(s),
   action:act.test(s)&&!negAct.test(s),refusal:negAct.test(s),
-  timeline:/\b\d+\s*(-\s*\d+\s*)?(working |business )?(hours?|days?|minutes?|mins?|weeks?)\b|\btoday\b|\btomorrow\b|\bby (monday|tuesday|wednesday|thursday|friday|end of|close of)/.test(s),
+  timeline:/\b\d+\s*(-\s*\d+\s*)?(working |business )?(hours?|days?|minutes?|mins?|weeks?)\b|\btoday\b|\btonight\b|\btomorrow\b|this (afternoon|evening|morning|week)|within (the|an|a) (hour|day)|end of (the )?day|\bby (monday|tuesday|wednesday|thursday|friday|end of|close of|\d)/.test(s),explain:/because|due to|the reason|is (at|in|with|held|stuck|on (its|the) way|being|currently|delayed|pending)|was (damaged|delayed|returned|sent|held|lost|declined|reversed|processed)|it'?s (at|in|with|held|stuck|delayed|pending|on)/.test(s),
   verify:/(order|account|reference)\s*(number|no\.?|id)|e-?mail (address|on the account)|verify|confirm (your|the)|date of birth|postcode/.test(s),
   question:s.includes('?'),words:tokens(s).length}};
 
@@ -1234,8 +1234,8 @@ const pickLine=(L,k,st)=>{const v=L[k];const arr=Array.isArray(v)?v:[v];st.used=
 CORP.custTurn=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st;st.met=st.met||{};st.mood=st.mood??(d.prior?15:30);st.strikes=st.strikes||0;
  const agent=d.log.filter(m=>m.r==='a');const last=agent[agent.length-1];if(!last)return null;const a=CORP.analyse(last.x,d);st.feats=st.feats||[];
  const prevMsg=agent.length>1?agent[agent.length-2].x.trim().toLowerCase():null;a.repeat=prevMsg===last.x.trim().toLowerCase();st.feats.push(a);
- for(const k of['verify','empathy','action','timeline','question'])if(a[k])st.met[k]=true;
- st.mood=clamp(st.mood+(a.empathy?10:0)+(a.action?12:0)+(a.timeline?8:0)+(a.name?3:0)-(a.blame?25:0)-(a.rude?35:0)-(a.refusal?10:0)-(a.repeat?12:0)-(a.words<4?8:0),0,100);
+ for(const k of['verify','empathy','action','timeline','question'])if(a[k])st.met[k]=true;if(st.gaveId&&!st.met.verify&&(a.action||/order|account|ord-|details|thank/.test(last.x.toLowerCase())))st.met.verify=true;
+ st.mood=clamp(st.mood+(a.explain?7:0)+(a.empathy?10:0)+(a.action?12:0)+(a.timeline?8:0)+(a.name?3:0)-(a.blame?25:0)-(a.rude?35:0)-(a.refusal?10:0)-(a.repeat?12:0)-(a.words<4?8:0),0,100);
  const fill=x=>x.replace('{order}',d.order).replace('{email}',d.email);const L=sc.lines;
  if(st.left)return'(The customer has left the chat.)';
  if(a.blame||a.rude||a.repeat)st.strikes++;
@@ -1245,7 +1245,10 @@ CORP.custTurn=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st;st.met=st.me
  if(a.blame)return fill(pickLine(L,'blame',st));if(a.promise)return fill(pickLine(L,'promise',st));
  if(a.verify&&!st.gaveId){st.gaveId=true;return fill(pickLine(L,'verifyAsk',st))}
  const need=sc.need.filter(k=>!st.met[k]);if(!need.length){st.resolved=true;return fill(pickLine(L,'done',st))}
- if(a.action||a.empathy||a.question)return fill(pickLine(L,'good',st));return fill(pickLine(L,'vague',st))};
+ if(a.explain&&!st.explained){st.explained=true;st.mood=clamp(st.mood+3,0,100)}
+ const NUDGE={verify:['Do you need my details? Order {order}, email {email}.','Will you check my account? It\'s {order}.'],empathy:['Do you understand how annoying this is for me?','I\'ve been waiting ages. Does anyone there care?'],action:['Okay, so what are you actually going to do about it?','Right. And what happens now? Who\'s fixing it?','So what are you going to do for me?'],timeline:['And when will it be sorted? Give me a time.','How long will that take?','When exactly can I expect it?'],question:['Is there anything you need from me to sort this?','Do you need any more details from me?']};
+ const ack=a.explain?pick(['Okay, so that\'s what happened. ','Right, I see. ','Fine, at least I know now. ']):(a.action||a.empathy)?pick(['Okay. ','Alright. ','Thanks. ']):'';
+ const ORD=['verify','empathy','action','timeline','question'];const nx=need.slice().sort((x,y)=>ORD.indexOf(x)-ORD.indexOf(y))[0];if(nx==='verify')st.gaveId=true;if(ack||a.question)return ack+fill(pickLine(NUDGE,nx,st));return fill(pickLine(L,'vague',st))+' '+fill(pickLine(NUDGE,nx,st))};
 CORP.gradeChat=(t)=>{const d=t.data,sc=CUSTOMER_SCRIPTS[d.k],st=t.st,f=st.feats||[],notes=[];const any=k=>f.some(x=>x[k]);
  const W={verify:15,empathy:15,action:20,timeline:15,question:10};const MSG={verify:['Verified the customer before discussing the account.','Ask for the order number or email to verify the customer first.'],empathy:['Acknowledged how the customer feels.','Acknowledge the frustration before solving.'],action:['Took a concrete action.','Say exactly what you are doing ("I\'ve updated…", "I\'ll arrange…").'],timeline:['Gave a realistic timeline.','Give a timeline the customer can hold you to.'],question:['Explored what the customer needs.','Ask what the customer needs before solving.']};
  const keys=[...new Set(sc.need.concat(['empathy']))];let s=0,max=0;
@@ -1388,20 +1391,20 @@ const SENDER=(j,k)=>{const W=CORP.world(j),C=id=>W.chars.find(c=>c.id===id),co=c
   client:()=>{const n=person();return{n,a:firstName(n).toLowerCase()+'@'+pick(['bluepeak','zentrolabs','okama'])+'.com',r:'Client',ext:true}},vendor:()=>({n:'Accounts, Delta Supplies',a:'billing@deltasupplies.ng',r:'Vendor',ext:true}),partner:()=>{const n=person();return{n:n+', Okama Ventures',a:firstName(n).toLowerCase()+'@okama.com',r:'Business partner',ext:true}},phish:()=>({n:'Payroll Department',a:'payroll@'+dom.replace('.com','-hr.top'),r:'Unknown',ext:true})})[k]()};
 CORP.mailbox=j=>{const W=CORP.world(j);if(!W.mail)W.mail=[];if(!W.folders)W.folders=[];return W.mail};
 CORP.mailDay=(j)=>{const W0=CORP.world(j),sh=S.shift,box=CORP.mailbox(j),role=j.role,mgr=coById(j.co).mgr;
- const keys=shuffle(Object.keys(MAILT).filter(k=>k!=='sup_overdue'&&(k!=='mgr_update'||sh.tasks.length))).slice(0,rnd(3,5));
+ const keys=shuffle(Object.keys(MAILT).filter(k=>k!=='sup_overdue'&&(k!=='mgr_update'||sh.tasks.length))).slice(0,rnd(2,3));
  if(mgr.style==='Micromanaging'&&!keys.includes('mgr_update'))keys.push('mgr_update');
- if(!keys.includes('phish')&&Math.random()<.3)keys.push('phish');
+ if(!keys.includes('phish')&&Math.random()<.2&&keys.length<4)keys.push('phish');
  keys.forEach((k,i)=>{const T=MAILT[k];const s=SENDER(j,T.from);const task=pick(sh.tasks);
   const fill=x=>x.replace('{role}',ROLES[role].name).replace('{task}',task?task.title:'your queue').replace('{topic}',T.topic?pick(T.topic[role]):'').replace('{policy}',T.policy?pick(T.policy):'').replace('{n}',rnd(1000,9999));
-  const pol=T.policy?pick(T.policy):'';const arrive=S.mode==='standard'?540:560+Math.round(i*(360/keys.length))+rnd(0,25);
+  const pol=T.policy?pick(T.policy):'';const arrive=S.mode==='standard'?540:600+Math.round(i*(380/keys.length))+rnd(0,40);
   box.unshift({id:uid(),k,from:s.n,addr:s.a,role:s.r,cid:s.cid||null,ext:!!s.ext,subj:fill(T.subj).replace('{policy}',pol),body:fill(T.body).replace('{policy}',pol),urg:T.urg,reply:!!T.reply,arrive,week:S.week,arrived:false,folder:'Inbox',read:false,star:false,flag:false,thread:[],due:T.reply&&S.mode!=='standard'?arrive+T.due:null,attach:k==='vendor_invoice'?['Invoice.pdf']:[]})});
  const keep=box.filter(m=>(m.folder!=='Trash'||m.week===S.week)&&(m.week>=S.week-3||m.star||m.flag||W0.folders.includes(m.folder))).slice(0,40);keep.forEach(m=>{if(m.week<S.week-1){m.thread=m.thread.slice(-3).map(t=>({...t,text:String(t.text).slice(0,300)}));m.body=m.body.slice(0,300);delete m.drafts;delete m.lastGrade}});box.length=0;box.push(...keep)};
 CORP.mailTick=(sh)=>{if(!S.job)return;const box=CORP.mailbox(S.job);box.forEach(m=>{if(m.week===S.week&&!m.arrived&&m.arrive<=sh.clock){m.arrived=true;toast(`New email from ${m.from.split(',')[0]}: ${m.subj}`);if(typeof updateDock==='function')updateDock()}
- if(m.week===S.week&&m.reply&&!m.replied&&m.due&&m.due===sh.clock&&m.cid==='manager'){const mg=coById(S.job.co).mgr;box.unshift({id:uid(),k:'sup_overdue',from:m.from,addr:m.addr,role:'Manager',cid:'manager',subj:'Following up: '+m.subj,body:byTone({Supportive:'Just checking you saw my earlier email. Let me know if you need anything.',Strict:'I haven\'t had a reply to my earlier email. I expect a response today.',Demanding:'Still waiting on this. It was urgent.','Laid-back':'Hey, did you catch my earlier email?'},mg.style),urg:'high',reply:true,arrive:sh.clock,week:S.week,arrived:true,folder:'Inbox',read:false,star:false,flag:false,thread:[],due:sh.clock+45,attach:[],parent:m.id});toast('Your manager is following up on an unanswered email');CORP.mgrAdj(S.job,'communication',-3,'Didn\'t reply to an urgent email on time')}})};
+ if(m.week===S.week&&m.reply&&!m.replied&&m.due&&m.due===sh.clock&&m.cid==='manager'&&m.k!=='sup_overdue'&&!m.chased){m.chased=true;const mg=coById(S.job.co).mgr;box.unshift({id:uid(),k:'sup_overdue',from:m.from,addr:m.addr,role:'Manager',cid:'manager',subj:'Following up: '+m.subj.replace(/^(Following up: )+/,''),body:byTone({Supportive:'Just checking you saw my earlier email. Let me know if you need anything.',Strict:'I haven\'t had a reply to my earlier email. I expect a response today.',Demanding:'Still waiting on this. It was urgent.','Laid-back':'Hey, did you catch my earlier email?'},mg.style),urg:'high',reply:true,arrive:sh.clock,week:S.week,arrived:true,folder:'Inbox',read:false,star:false,flag:false,thread:[],due:sh.clock+45,attach:[],parent:m.id});toast('Your manager is following up on an unanswered email');CORP.mgrAdj(S.job,'communication',-3,'Didn\'t reply to an urgent email on time')}})};
 const NOW=()=>S.shift?S.shift.clock:1020;
 CORP.mailGrade=(m,text,att)=>{const T=MAILT[m.k]||MAILT.mgr_update,s=String(text||'').trim(),l=s.toLowerCase(),notes=[];let sc=0,max=0;const words=tokens(s).length;
  const chk=(ok,pts,good,bad)=>{max+=pts;if(ok){sc+=pts;if(good)notes.push(N(true,good))}else notes.push(N(false,bad))};
- chk(/^(hi|hello|dear|good (morning|afternoon)|hey)\b/i.test(s),10,null,'Open with a greeting.');
+ chk(/^(hi|hello|dear|good (morning|afternoon|evening|day)|hey|greetings)\b/i.test(s),10,null,'Open with a greeting.');
  chk(words>=12,10,null,'Too short to be useful. Write at least a couple of sentences.');
  (T.kw||[]).forEach(([re,label])=>chk(re.test(l),30,label+' ✓',label+'.'));
  chk(/(regards|thanks|thank you|best|cheers|kind regards)[\s,.!]*([a-z ]+)?$/i.test(s.slice(-60)),10,null,'Sign off professionally.');
@@ -1418,6 +1421,7 @@ CORP.mailSend=(m,text,att,kind)=>{const sh=S.shift,j=S.job;const g=kind==='forwa
   if((T.conf||m.attach.some(a=>/Salary|Payroll/i.test(a)))&&ext){CORP.incident&&CORP.incident('Confidential email forwarded outside the company','high')}
   return{score:ok?100:null}}
  if(MAILT[m.k]&&(MAILT[m.k]||{}).phish){m.repliedPhish=true;CORP.mgrAdj(j,'trust',-4,'Replied to a phishing email');return{score:0,notes:[N(false,'You replied to a phishing email. Report it to IT instead.')]}}
+ if(m.parent){const o=CORP.mailbox(j).find(x=>x.id===m.parent);if(o&&!o.replied){o.replied=true;o.late=true;o.replyAt=at;o.quality=Math.max(0,g.score-15)}}
  if(m.reply&&!m.replied){m.replied=true;m.replyAt=at;m.quality=g.score;m.late=!!(m.due&&at>m.due);
   if(m.cid==='manager'){CORP.mgrAdj(j,'communication',m.late?0:2,m.late?null:'Replies to emails promptly');if(g.score>=80)CORP.mgrAdj(j,'trust',1)}
   if(m.cid&&m.cid!=='manager'){const c=CORP.char(m.cid);if(c)c.rel=clamp(c.rel+(g.score>=60?4:-2),0,100)}
@@ -1434,7 +1438,7 @@ CORP.mailClose=(sh)=>{const j=S.job,box=CORP.mailbox(j).filter(m=>m.week===S.wee
  const vend=box.filter(m=>m.k==='vendor_invoice');const vendOK=vend.filter(m=>m.fwdOK).length;
  const per=need.map(m=>m.replied?Math.max(0,m.quality-(m.late?15:0)):0);
  let score=per.length?avg(per):100;score=Math.max(0,score-phishBad*20)+(vend.length&&vendOK===vend.length?0:0);
- const notes=[];const unrep=need.filter(m=>!m.replied&&m.urg!=='high');if(unrep.length)notes.push(N(false,`No reply to ${unrep.length} email(s): ${unrep.slice(0,3).map(m=>'"'+m.subj+'" from '+m.from.split(',')[0]).join(', ')}.`));const lateR=replied.filter(m=>m.late);if(lateR.length)notes.push(N(false,`${lateR.length} reply/replies arrived after the expected time.`));if(missed.length)notes.push(N(false,`Missed ${missed.length} urgent email(s): ${missed.map(m=>'"'+m.subj+'"').join(', ')}.`));
+ const notes=[];const unrep=need.filter(m=>!m.replied&&m.urg!=='high');if(unrep.length)notes.push(N(false,`No reply to ${unrep.length} email(s): ${unrep.slice(0,3).map(m=>'"'+m.subj+'" from '+m.from.split(',')[0]).join(', ')}.`));const lateR=replied.filter(m=>m.late);if(lateR.length)notes.push(N(false,`${lateR.length} reply/replies arrived after the expected time.`));if(missed.length)notes.push(N(false,`Missed ${missed.length} urgent email(s): ${missed.slice(0,3).map(m=>'"'+m.subj+'"').join(', ')}${missed.length>3?' and more':''}.`));
  if(need.length&&replied.length===need.length&&!missed.length)notes.push(N(true,'Answered every email that needed a reply.'));
  if(vend.length&&vendOK<vend.length)notes.push(N(false,'Invoices should be forwarded to the Finance team.'));
  if(phish.length&&!phishBad&&phish.some(m=>m.reported||m.folder==='Trash'))notes.push(N(true,'Handled a phishing email correctly.'));
