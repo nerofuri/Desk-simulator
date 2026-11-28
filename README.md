@@ -8,8 +8,8 @@ It runs entirely on Cloudflare's free tier.
 
 | Layer | Service |
 |---|---|
-| Frontend | React + TypeScript + Tailwind, built with Vite, hosted on **Cloudflare Pages** |
-| Backend API | **Pages Functions** (Cloudflare Workers runtime), TypeScript: `functions/api/[[path]].ts` |
+| Frontend | React + TypeScript + Tailwind, built with Vite, served as **Workers static assets** |
+| Backend API | **Cloudflare Worker** (`functions/worker.ts` → `functions/api/[[path]].ts`), TypeScript |
 | Database | **Cloudflare D1** (SQLite): accounts, sessions, saves, backups, CV metadata, AI usage |
 | Private files | **Cloudflare R2**: CVs, never public, served only to their owner |
 | AI | **Workers AI** (Llama 3.1 8B) behind a quota-limited gateway; optional, the game never depends on it |
@@ -59,7 +59,7 @@ Workers AI needs no setup beyond the `[ai]` binding already in `wrangler.toml`.
 
 ### Automatic deploys from GitHub
 
-This repo is connected to Cloudflare Pages through **Connect to Git**: every push to `main` rebuilds and redeploys automatically (build command `npm run build`, output `dist`). Database schema changes are applied by pasting the new file from `migrations/` into the D1 **Console**.
+In the Cloudflare dashboard: **Workers & Pages → Create → Import a repository → Desk-simulator**, with build command `npm run build` and deploy command `npx wrangler deploy`. Every push to `main` then rebuilds and redeploys automatically. Database schema changes are applied by pasting the new file from `migrations/` into the D1 **Console**.
 
 ### Local development
 
