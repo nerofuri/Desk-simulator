@@ -49,6 +49,11 @@ export function installPlatform(user: User) {
     use: async (name: string) => (name === 'db' ? db : name === 'user' ? { id: async () => user.id } : name === 'sample' ? sample : null),
   };
 
+  // Weekly reviews and employment history go to D1 so the career record survives save resets.
+  w.__onRecord = (r: unknown) => {
+    fetch('/api/record', { method: 'POST', body: JSON.stringify(r), credentials: 'same-origin', headers: { 'content-type': 'application/json' } }).catch(() => {});
+  };
+
   // Keep a private copy of every uploaded CV in R2 (the engine parses it locally).
   w.__onCvFile = (file: File, career: string) => {
     if (file.size > 2 * 1024 * 1024) return;

@@ -195,7 +195,10 @@ async function deleteAccount({ req, env, user }: Ctx) {
   if (!b || b.confirm !== 'DELETE') return fail(400, 'Type DELETE to confirm.');
   const listed = await env.CVS.list({ prefix: `cvs/${user!.id}/` });
   if (listed.objects.length) await env.CVS.delete(listed.objects.map(o => o.key));
+  await ensureRecordTables(env);
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM weekly_reviews WHERE user_id = ?').bind(user!.id),
+    env.DB.prepare('DELETE FROM employment_history WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM saves WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM save_backups WHERE user_id = ?').bind(user!.id),
@@ -291,6 +294,43 @@ async function usage({ env, user }: Ctx) {
   return json({ aiCallsToday: r?.calls ?? 0, aiLimit: Number(env.AI_DAILY_LIMIT_PER_USER || 150) });
 }
 
+/* ---------- career record: weekly reviews and employment history (tables are created on first use) ---------- */
+let recordTablesReady = false;
+async function ensureRecordTables(env: Env) {
+  if (recordTablesReady) return;
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS weekly_reviews (user_id TEXT NOT NULL, career TEXT NOT NULL, week INTEGER NOT NULL, company TEXT NOT NULL, role TEXT, score INTEGER NOT NULL, metrics TEXT, at INTEGER NOT NULL, PRIMARY KEY (user_id, career, week))`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS employment_history (user_id TEXT NOT NULL, career TEXT NOT NULL, company TEXT NOT NULL, start_week INTEGER NOT NULL, title TEXT, end_week INTEGER, status TEXT, weeks INTEGER, avg INTEGER, reference TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY (user_id, career, company, start_week))`),
+    env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_reviews_user ON weekly_reviews (user_id, career, week)`),
+  ]);
+  recordTablesReady = true;
+}
+const CAREERS = new Set(['cs', 'it', 'va']);
+const clip = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+const int = (v: unknown, lo: number, hi: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo; };
+async function putRecord({ req, env, user }: Ctx) {
+  const b = await body<any>(req);
+  if (!b || !CAREERS.has(b.career)) return fail(400, 'Bad record.');
+  await ensureRecordTables(env);
+  if (b.type === 'review') {
+    const metrics = Array.isArray(b.metrics) ? JSON.stringify(b.metrics.slice(0, 12).map((m: any) => [clip(m?.[0], 40), int(m?.[1], 0, 100)])) : null;
+    await env.DB.prepare('INSERT OR REPLACE INTO weekly_reviews (user_id, career, week, company, role, score, metrics, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(user!.id, b.career, int(b.week, 0, 100000), clip(b.company, 12), clip(b.role, 4), int(b.score, 0, 100), metrics, now()).run();
+  } else if (b.type === 'history' && Array.isArray(b.history)) {
+    const stmts = b.history.slice(0, 12).map((h: any) => env.DB.prepare('INSERT OR REPLACE INTO employment_history (user_id, career, company, start_week, title, end_week, status, weeks, avg, reference, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(user!.id, b.career, clip(h.co, 12), int(h.start, 0, 100000), clip(h.title, 80), h.end == null ? null : int(h.end, 0, 100000), clip(h.status, 30), int(h.weeks, 0, 100000), int(h.avg, 0, 100), h.ref ? clip(h.ref, 20) : null, now()));
+    if (stmts.length) await env.DB.batch(stmts);
+  } else return fail(400, 'Bad record type.');
+  return json({ ok: true });
+}
+async function getRecord({ env, user }: Ctx) {
+  await ensureRecordTables(env);
+  const careers = await env.DB.prepare('SELECT career, COUNT(*) AS weeks, ROUND(AVG(score)) AS avg, MAX(score) AS best FROM weekly_reviews WHERE user_id = ? GROUP BY career').bind(user!.id).all();
+  const jobs = await env.DB.prepare('SELECT career, company, title, start_week, end_week, status, weeks, avg, reference FROM employment_history WHERE user_id = ? ORDER BY updated_at DESC LIMIT 20').bind(user!.id).all();
+  const recent = await env.DB.prepare('SELECT career, week, company, score FROM weekly_reviews WHERE user_id = ? ORDER BY at DESC LIMIT 8').bind(user!.id).all();
+  return json({ careers: careers.results, jobs: jobs.results, recent: recent.results });
+}
+
 async function logError(env: Env, route: string, e: unknown) {
   try { await env.DB.prepare('INSERT INTO errors (at, route, message) VALUES (?, ?, ?)').bind(now(), route, String((e as Error)?.message ?? e).slice(0, 500)).run(); } catch { /* ignore */ }
 }
@@ -314,6 +354,8 @@ const routes: [string, RegExp, Handler, boolean][] = [
   ['DELETE', /^\/api\/account$/, deleteAccount, true],
   ['POST', /^\/api\/ai$/, ai, true],
   ['GET', /^\/api\/usage$/, usage, true],
+  ['POST', /^\/api\/record$/, putRecord, true],
+  ['GET', /^\/api\/record$/, getRecord, true],
 ];
 
 export const onRequest: PagesFunction<Env> = async (context) => {

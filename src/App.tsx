@@ -123,15 +123,20 @@ function Game({ user }: { user: User }) {
 }
 
 function Account({ user, onClose }: { user: User; onClose: () => void }) {
-  const [cvs, setCvs] = useState<any[]>([]), [backups, setBackups] = useState<any[]>([]), [usage, setUsage] = useState<any>(null);
+  const [cvs, setCvs] = useState<any[]>([]), [backups, setBackups] = useState<any[]>([]), [usage, setUsage] = useState<any>(null), [rec, setRec] = useState<any>(null);
   const [confirm, setConfirm] = useState(''), [msg, setMsg] = useState('');
-  const load = () => { api('/api/cv').then(r => setCvs(r.cvs)); api('/api/save/backups').then(r => setBackups(r.backups)); api('/api/usage').then(setUsage); };
+  const load = () => { api('/api/cv').then(r => setCvs(r.cvs)); api('/api/save/backups').then(r => setBackups(r.backups)); api('/api/usage').then(setUsage); api('/api/record').then(setRec).catch(() => {}); };
   useEffect(load, []);
   const careers: Record<string, string> = { cs: 'Customer Care', it: 'IT Help Desk', va: 'Virtual Assistant' };
   return (
     <div className="fixed inset-0 bg-black/60 grid place-items-center p-6" style={{ zIndex: 130 }} onClick={onClose}>
       <div className="bg-white rounded-2xl p-7 w-full max-w-lg max-h-[90vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-start"><div><h2 className="font-display text-2xl m-0">{user.name}</h2><p className="text-neutral-500 m-0">{user.email}</p></div><button onClick={onClose} className="border rounded-lg px-3 py-1">Close</button></div>
+        <h3 className="font-display mt-6 mb-2">Career record</h3>
+        {rec && rec.careers && rec.careers.length ? <>
+          {rec.careers.map((c: any) => <div key={c.career} className="flex justify-between py-1 text-sm"><span>{careers[c.career] || c.career}</span><span>{c.weeks} weeks · average {c.avg}% · best {c.best}%</span></div>)}
+          {rec.jobs.slice(0, 5).map((j: any) => <div key={j.career + j.company + j.start_week} className="flex justify-between py-1 text-sm border-b"><span>{j.title}</span><span className="text-neutral-500">{j.status}{j.reference ? ' · ' + j.reference + ' reference' : ''}</span></div>)}
+        </> : <p className="text-sm text-neutral-500">Your weekly reviews and jobs appear here after your first shift.</p>}
         <h3 className="font-display mt-6 mb-2">Private CVs</h3>
         {cvs.length ? cvs.map(c => <div key={c.career} className="flex justify-between items-center py-2 border-b text-sm"><span>{careers[c.career]}: {c.filename} ({Math.round(c.size / 1024)} KB)</span><span className="flex gap-2"><a href={`/api/cv/${c.career}`} className="underline">Download</a><button onClick={() => api(`/api/cv/${c.career}`, { method: 'DELETE' }).then(load)} className="text-red-700 underline bg-transparent border-0">Delete</button></span></div>) : <p className="text-sm text-neutral-500">No CVs uploaded.</p>}
         <h3 className="font-display mt-6 mb-2">Save backups</h3>

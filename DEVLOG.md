@@ -54,3 +54,11 @@ Results: 35/35 task types score 100% with correct answers; 0 crashes in random-a
 1. Mobile-responsive desktop (stacked apps, bottom dock).
 2. More scenario packs per career, and recurring meetings with agendas.
 3. Server-side validation of weekly results (anti-tamper) by moving HR calculations into the API.
+
+## Spec v3 sections (Nov 2026)
+1. Corporate inbox (folders, threads, drafts, attachments, graded replies, phishing) and 8 manager personalities with a 5-attribute relationship.
+2. Colleague directory and relationships, probation stages with extension, formal PIP document, incidents with graded statements.
+3. Projects with milestones and weekly RAG reports, resignation (notice, letter, counter-offer, handover, exit interview, reference), internal job board and transfers.
+4. Live meetings (stand-up, 1:1, team, stakeholder calls) with graded answers and minutes, leave booking, attendance, wellbeing.
+5. Data-analysis task with sort, filter and bar chart; company finances (quarters, bonuses, freezes, restructuring/redundancy); welcome-back summary; D1 career record (`weekly_reviews`, `employment_history`, created on first use; see `migrations/0002_career_record.sql`).
+AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then Workers AI. Set keys as **Secrets**, never in wrangler.toml. Every call carries a game guide; the client filters any off-script output.
