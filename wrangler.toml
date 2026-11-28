@@ -6,7 +6,7 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "corp-life-db"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"   # from: npx wrangler d1 create corp-life-db
+database_id = "9fd78329-1617-4808-ada8-5cd00c210ea3"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

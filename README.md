@@ -59,10 +59,7 @@ Workers AI needs no setup beyond the `[ai]` binding already in `wrangler.toml`.
 
 ### Automatic deploys from GitHub
 
-`.github/workflows/deploy.yml` type-checks, builds, migrates D1 and deploys on every push to `main`. Add two repository secrets:
-
-- `CLOUDFLARE_API_TOKEN`: create one with *Cloudflare Pages: Edit*, *D1: Edit* and *Workers AI: Read* permissions.
-- `CLOUDFLARE_ACCOUNT_ID`: shown on your Cloudflare dashboard.
+This repo is connected to Cloudflare Pages through **Connect to Git**: every push to `main` rebuilds and redeploys automatically (build command `npm run build`, output `dist`). Database schema changes are applied by pasting the new file from `migrations/` into the D1 **Console**.
 
 ### Local development
 
