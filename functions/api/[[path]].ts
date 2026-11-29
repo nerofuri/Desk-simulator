@@ -492,6 +492,22 @@ async function aiStatus({ env }: Ctx) {
   } catch (e) { return json({ ok: false, error: String((e as Error).message || e).slice(0, 300), configured, ms: now() - t0 }); }
 }
 
+/* Public AI check for the main page: fixed question, 3 a minute per visitor, 150 a day in total. */
+async function aiPing({ env, req }: Ctx) {
+  const ip = req.headers.get('cf-connecting-ip') || 'unknown';
+  if (limited('aiping:' + ip, 3)) return fail(429, 'Please wait a minute before testing again.');
+  const d = day();
+  const used = await env.DB.prepare("SELECT calls FROM ai_usage WHERE user_id = 'public-ping' AND day = ?").bind(d).first<{ calls: number }>();
+  if ((used?.calls ?? 0) >= 150) return fail(429, 'The public AI test has reached today\'s limit. Log in and use Settings → Test AI connection.');
+  await env.DB.prepare("INSERT INTO ai_usage (user_id, day, calls) VALUES ('public-ping', ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1").bind(d).run();
+  const configured = { gemini: !!env.GEMINI_API_KEY, groq: !!env.GROQ_API_KEY, workersAI: !!env.AI };
+  const t0 = now();
+  try {
+    const r = await runModelInfo(env, [{ role: 'system', content: BASE_RULES }, { role: 'user', content: 'You are a customer of QuickBasket Stores whose order ORD-10421 is two days late. Write your first chat message to the support agent in one or two sentences, keeping the order number exactly.' }], 120);
+    return json({ ok: true, provider: r.provider, sample: r.text.slice(0, 300), ms: now() - t0, configured, skipped: r.errors.map(e => e.replace(/key=[^&\s]+/g, 'key=…').slice(0, 160)) });
+  } catch (e) { return json({ ok: false, error: String((e as Error).message || e).split('\n')[0].replace(/key=[^&\s]+/g, 'key=…').slice(0, 200), configured, ms: now() - t0 }); }
+}
+
 async function logError(env: Env, route: string, e: unknown) {
   try { await env.DB.prepare('INSERT INTO errors (at, route, message) VALUES (?, ?, ?)').bind(now(), route, String((e as Error)?.message ?? e).slice(0, 500)).run(); } catch { /* ignore */ }
 }
@@ -515,6 +531,7 @@ const routes: [string, RegExp, Handler, boolean][] = [
   ['DELETE', /^\/api\/account$/, deleteAccount, true],
   ['POST', /^\/api\/ai$/, ai, true],
   ['GET', /^\/api\/ai\/status$/, aiStatus, true],
+  ['GET', /^\/api\/ai\/ping$/, aiPing, false],
   ['GET', /^\/api\/usage$/, usage, true],
   ['POST', /^\/api\/record$/, putRecord, true],
   ['GET', /^\/api\/record$/, getRecord, true],

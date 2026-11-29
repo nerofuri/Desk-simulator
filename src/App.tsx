@@ -14,6 +14,27 @@ export default function App() {
   return <Game user={user} />;
 }
 
+function AiTest() {
+  const [st, setSt] = useState<{ busy?: boolean; ok?: boolean; limited?: boolean; provider?: string; sample?: string; ms?: number; skipped?: string[]; error?: string } | null>(null);
+  const run = async () => {
+    setSt({ busy: true });
+    try {
+      const r = await fetch('/api/ai/ping', { credentials: 'same-origin' });
+      const j = await r.json();
+      setSt(r.ok ? j : { ok: false, limited: r.status === 429, error: j.error || `Error ${r.status}` });
+    } catch { setSt({ ok: false, error: 'Could not reach the server.' }); }
+  };
+  return (
+    <div className="ai-test">
+      <div className="ai-test-row"><div><b>Test the AI</b><span>Sends one short test question and shows which AI answered.</span></div>
+        <button type="button" className="btn-ghost" onClick={run} disabled={st?.busy}>{st?.busy ? 'Testing…' : 'Run test'}</button></div>
+      {st && !st.busy && (st.ok
+        ? <div className="ai-test-out ok"><p><b>✓ Answered by {st.provider}</b> in {((st.ms || 0) / 1000).toFixed(1)}s</p><p className="q">“{st.sample}”</p>{st.skipped && st.skipped.length > 0 && <p className="skip">Skipped first: {st.skipped.join(' · ')}</p>}</div>
+        : <div className="ai-test-out bad"><p><b>{st.limited ? 'Test limit reached' : '✗ No AI answered'}</b></p><p className="skip">{st.error}</p></div>)}
+    </div>
+  );
+}
+
 function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void }) {
   const [mode, setMode] = useState<Mode>('register');
   const [f, setF] = useState({ name: '', email: '', password: '', code: '' });
@@ -40,9 +61,9 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
         <div className="auth-logo"><b>DS</b>Desk Simulator</div>
         <div>
           <h1>Get hired.<br />Do the job.<br /><em>Build a career.</em></h1>
-          <p className="lead">A realistic office simulator. Apply with your CV, get hired on merit, then handle real customer, IT and executive work, graded on company policy.</p>
+          <p className="lead">A realistic office simulator. Apply with your CV, get hired on merit, then do real customer, IT, executive, AI training, HR and data work, graded on company policy.</p>
         </div>
-        <div className="auth-careers"><span><i />Customer Care</span><span><i />IT Help Desk</span><span><i />Virtual Assistant</span></div>
+        <div className="auth-careers"><span><i />Customer Care</span><span><i />IT Help Desk</span><span><i />Virtual Assistant</span><span><i />AI Training</span><span><i />Human Resources</span><span><i />Data Analyst</span></div>
         <div className="auth-stats"><div><b>68</b><span>kinds of real work</span></div><div><b>29</b><span>companies, 6 careers</span></div><div><b>10</b><span>career levels</span></div></div>
         <div className="auth-desk" aria-hidden="true">
           <div className="bar"><i /><i /><i /><span>Corvane Bank · Help Desk · 10:42</span></div>
@@ -62,6 +83,7 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
         </div>
       </section>
       <section className="auth-side">
+        <div className="auth-stack">
         <form className="auth-card" onSubmit={submit}>
           {mode !== 'recover' && <div className="seg" role="tablist"><button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'on' : ''} onClick={() => go('register')}>Create account</button><button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'on' : ''} onClick={() => go('login')}>Sign in</button></div>}
           <h2>{title}</h2>
@@ -81,6 +103,8 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
             {mode === 'register' && <span>Already have an account? <button type="button" className="linkbtn" onClick={() => go('login')}>Sign in</button></span>}
           </div>
                   </form>
+        <AiTest />
+        </div>
       </section>
     </div>
   );
