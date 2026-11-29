@@ -284,10 +284,10 @@ async function geminiNative(key: string, model: string, messages: { role: string
   const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
   const contents = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content) }] }));
   const send = (thinkOff: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(15_000),
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents,
-      generationConfig: { maxOutputTokens: Math.max(max_tokens * 4, 1024), temperature: 0.8, ...(thinkOff ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
-  }).catch(e => { throw new Error(/abort|timeout/i.test(String((e as Error)?.name || e)) ? 'timed out after 15s' : 'unreachable'); });
+      generationConfig: { maxOutputTokens: Math.max(max_tokens * 4, 1024), temperature: 0.8, ...(thinkOff ? { thinkingConfig: /^gemini-2/.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: 'minimal' } } : {}) } }),
+  }).catch(e => { throw new Error(/abort|timeout/i.test(String((e as Error)?.name || e)) ? 'timed out after 20s' : 'unreachable'); });
   let r = await send(true);
   if (r.status === 400) r = await send(false);
   const j: any = await r.json().catch(() => ({}));
@@ -373,7 +373,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number, o
     },
     gemini: async () => {
       if (!env.GEMINI_API_KEY) throw new Error('no GEMINI_API_KEY secret found');
-      const models = [st.gemini_model || env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter((m, i, a) => a.indexOf(m) === i);
+      const models = [st.gemini_model || env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i);
       const why: string[] = [];
       for (const m of models) {
         try { return { text: await geminiNative(env.GEMINI_API_KEY, m, messages as any, max_tokens), provider: 'Google Gemini · ' + m }; }
