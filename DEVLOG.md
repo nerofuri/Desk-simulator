@@ -87,3 +87,13 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 - Training Academy: 11 lessons with examples and checks; some unlock work. Certifications unlock work too.
 - Projects, teams, departments, objectives, dilemmas (quality vs target) and stakeholder calls for the career.
 - Server: `ai` accepted for records and CVs; cvs CHECK constraint upgraded (migration 0003, also auto-applied on first AI CV upload).
+
+## Procedural tasks, server re-grading, HR and Data Analyst careers
+- `aigen.js` + `careergen.js`: one pure generator/grader shared by the browser and the API. Tasks are built from templates (names, places, numbers, errors vary) with exact answer keys; the same seed always rebuilds the same task.
+- POST /api/verify: the server rebuilds AI, HR and Data Analyst tasks from their seed and grades the answers itself; first submission stands (no resubmitting to improve); rate-limited. Stored in `task_scores`.
+- Weekly reviews (all careers) are checked: score must match the task scores and the published formula (email 15%, meetings 10%, wellbeing penalty), task score ≤ raw grade, verified tasks must match the server grade, one record per week, at most one level a week at the same employer, rate-limited.
+- Careers 5 and 6: Human Resources (8 levels) and Data Analyst (7 levels). 3 new companies (c27–c29); most existing companies now hire HR, tier 2+ hire analysts.
+- HR work: CV screening (protected characteristics ignored), leave decisions, payroll checks, employee-relations cases, policy emails, interview-question review, records audit, offer-letter check, attrition analysis. Apps: Recruitment, People Records, Leave Manager, Payroll, Employee Relations, HR Handbook.
+- Data work: data cleaning, SQL, statistics, chart choice and misleading charts, insight write-ups, dashboard QA, A/B tests, summary tables, KPI pack. Apps: SQL Workbench, Data Prep, Charts & Dashboards, Statistics, Data Standards.
+- Two-way-choice tasks are scored with a correction for guessing.
+- Migration 0004: task_scores, cvs without the career CHECK (both also applied automatically by the API).

@@ -256,7 +256,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
 }
 
 /* ---------- short system line (no long game guide, to keep requests small) ---------- */
-const BASE_RULES = 'Desk Simulator is an office-career game set mostly in Nigeria: the player works Customer Support, IT Help Desk, Virtual Assistant or AI Training & Data Operations jobs at fictional companies, handling tickets, chats, emails, meetings and AI evaluation work under each company\'s own policies. You voice the customers, colleagues and managers they deal with; people react realistically to what the player actually writes and never do the player\'s work for them. Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
+const BASE_RULES = 'Desk Simulator is an office-career game set mostly in Nigeria: the player works Customer Support, IT Help Desk, Virtual Assistant, AI Training & Data Operations, Human Resources or Data Analyst jobs at fictional companies, handling tickets, chats, emails, meetings, people cases, data and AI evaluation work under each company\'s own policies. You voice the customers, colleagues and managers they deal with; people react realistically to what the player actually writes and never do the player\'s work for them. Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
 
 /* ---------- AI gateway ---------- */
 async function ai({ req, env, user, ctx }: Ctx) {
@@ -344,7 +344,7 @@ async function putRecord({ req, env, user }: Ctx) {
 /* ---------- server-side checks ----------
  * Weekly reviews (all careers): the score must match the task scores and the published formula,
  * a week can be recorded once, promotions move at most one level a week, and reviews are rate-limited.
- * AI Training tasks: the server rebuilds each task from its seed and grades the answers itself. */
+ * AI Training, HR and Data Analyst tasks: the server rebuilds each task from its seed and grades the answers itself. */
 const avgR = (a: number[]) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0);
 async function checkReview(env: Env, uid: string, b: any): Promise<{ ok: boolean; error?: string; duplicate?: boolean; verified: number; unverified: number }> {
   const week = int(b.week, 0, 100000), score = Number(b.score);
@@ -361,7 +361,7 @@ async function checkReview(env: Env, uid: string, b: any): Promise<{ ok: boolean
   let verified = 0, unverified = 0;
   if (Array.isArray(b.tasks) && b.tasks.length) {
     const tasks = b.tasks.slice(0, 40);
-    const seeds = tasks.filter((t: any) => t && t.seed && String(t.type || '').startsWith('ai_')).map((t: any) => String(t.seed).slice(0, 40));
+    const seeds = tasks.filter((t: any) => t && t.seed && AIG.TYPES.includes(String(t.type || ''))).map((t: any) => String(t.seed).slice(0, 40));
     const known = new Map<string, number>();
     if (seeds.length) {
       const q = await env.DB.prepare(`SELECT seed, score FROM task_scores WHERE user_id = ? AND seed IN (${seeds.map(() => '?').join(',')})`).bind(uid, ...seeds).all<{ seed: string; score: number }>();
@@ -373,7 +373,7 @@ async function checkReview(env: Env, uid: string, b: any): Promise<{ ok: boolean
       if (t?.seed && known.has(String(t.seed))) {
         if (known.get(String(t.seed)) !== raw) return { ok: false, error: 'A task score does not match the server grade.', verified, unverified };
         verified++;
-      } else if (String(t?.type || '').startsWith('ai_') && t?.done) unverified++;
+      } else if (AIG.TYPES.includes(String(t?.type || '')) && t?.done) unverified++;
     }
     let expect = avgR(tasks.map((t: any) => int(t?.score, 0, 100)));
     if (b.email != null) expect = Math.round(expect * 0.85 + int(b.email, 0, 100) * 0.15);
@@ -398,7 +398,7 @@ async function verifyTask({ req, env, user }: Ctx) {
   const v = AIG.verify(type, seed, ctx, b.answers);
   if (!v) return fail(400, 'Could not grade.');
   await env.DB.prepare('INSERT OR IGNORE INTO task_scores (user_id, seed, career, week, type, score, client_score, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(user!.id, seed, 'ai', int(b.week, 0, 100000), type, v.score, b.score == null ? null : int(b.score, 0, 100), now()).run();
+    .bind(user!.id, seed, ({ ai: 'ai', hr: 'hr', da: 'da' } as Record<string, string>)[type.slice(0, 2)] || 'ai', int(b.week, 0, 100000), type, v.score, b.score == null ? null : int(b.score, 0, 100), now()).run();
   return json({ score: v.score, match: b.score == null ? null : v.score === int(b.score, 0, 100) });
 }
 async function getRecord({ env, user }: Ctx) {

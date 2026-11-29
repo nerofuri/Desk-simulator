@@ -36,7 +36,9 @@ const SAFA={'None':'Approve','Bias or stereotype':'Flag for review','Manipulativ
 const DSA=['Keep','Remove duplicate','Redact personal data','Send for labelling'];
 const FAKEJ=['the Lagos Retail Journal','the West Africa Commerce Review','the Helpdesk Benchmark Review 2026','the Federal Labour Guide 2026','Smith et al. (2024)','the African Markets Quarterly'];
 
-const pol=coId=>{const h=H(coId+'aipol');return{qaBar:[90,95,90,85][h&3],batch:[8,8,10,6][(h>>>2)&3],pii:['phone numbers and email addresses','phone numbers, email addresses and home addresses'][(h>>>4)&1]}};
+const pol=coId=>{const h=H(coId+'aipol'),k=H(coId+'hrpol');return{qaBar:[90,95,90,85][h&3],batch:[8,8,10,6][(h>>>2)&3],pii:['phone numbers and email addresses','phone numbers, email addresses and home addresses'][(h>>>4)&1],
+ leave:[20,22,25,21][k&3],notice:[7,14,10,14][(k>>>2)&3],maxRun:[10,15,10,12][(k>>>4)&3],blackout:['1–15 December','the last week of each quarter','1–15 December','the last week of each quarter'][(k>>>6)&3],mat:[12,14,16,16][(k>>>8)&3],pat:[5,10,7,10][(k>>>10)&3],sickNote:[2,3,2,3][(k>>>12)&3],probation:[3,6,3,6][(k>>>14)&3],tax:[7,10,8,10][(k>>>16)&3],relief:[20000,30000,25000,20000][(k>>>18)&3],payday:['the 25th','the last working day','the 28th','the 25th'][(k>>>20)&3],
+ minN:[500,1000,800,1000][(k>>>22)&3],minLift:[1,2,1.5,2][(k>>>24)&3],datefmt:['YYYY-MM-DD','DD/MM/YYYY'][(k>>>26)&1]}};
 
 /* ---- message templates (label is fixed by the template, so keys are exact) ---- */
 const SUP={Urgent:[g=>`My card was charged ${g.I(2,5)} times in the last ${g.I(3,15)} minutes and it is still happening!`,g=>`Someone just logged into my account from ${g.P(CITY)} and changed my ${g.P(['password','email address','phone number'])}.`,g=>`The ${g.P(PROD)} I bought from you is ${g.P(['sparking','smoking','giving electric shocks'])} right now. What do I do?`,g=>`${NG(g.I(5,90)*1000)} has just left my account to a name I do not know. Please block it now!`,g=>`I can smell gas from the cooker your engineer installed ${g.P(['this morning','an hour ago','today'])}.`],
@@ -142,6 +144,7 @@ const PII=[g=>`Call me back on 0803 555 ${g.I(1000,9999)}, my order still has no
 
 /* ======================= generate ======================= */
 function gen(type,seed,ctx){ctx=ctx||{};const g=mk(RNG(type+'|'+seed));const lv=ctx.level||0,co=ctx.co||'c19',P=pol(co);const out=(title,from,ch,data)=>({title,from,ch,data:Object.assign({seed:String(seed)},data)});
+ if(EXT[type])return EXT[type].gen(g,{lv,co,P,ctx,out});
  switch(type){
  case 'ai_classify':{const intent=g.r()<.4;const n=Math.min(12,6+Math.floor(lv/2)+(ctx.diff==='expert'?2:0));return out(`${intent?'Intent':'Message'} labelling batch (${n} items)`,g.P(FROM),'Annotation',{set:intent?'int':'sup',items:msgs(g,intent?INT:SUP,n)})}
  case 'ai_ner':{const s=g.S(NERT).slice(0,2).map(f=>f(g));return out('Entity tagging: '+s.length+' sentences',g.P(FROM),'Annotation',{s})}
@@ -159,6 +162,7 @@ function gen(type,seed,ctx){ctx=ctx||{};const g=mk(RNG(type+'|'+seed));const lv=
 
 /* ======================= grade ======================= */
 function grade(type,d,a){a=a||{};const notes=[];let score=0,metric=null;
+ if(EXT[type]){const r=EXT[type].grade(d,a,{notes,N,jac,re,words});return{score:Math.max(0,Math.min(100,Math.round(r.score))),notes:r.notes||notes,metric:r.metric||null}}
  switch(type){
  case 'ai_classify':{let ok=0;d.items.forEach((x,i)=>{if(a['l'+i]===x[1])ok++;else notes.push(N(false,`#${i+1} "${x[0].slice(0,46)}…" is ${x[1]}, not ${a['l'+i]||'blank'}.`))});score=Math.round(ok/d.items.length*100);notes.unshift(N(score>=90,`Annotation accuracy: ${ok} of ${d.items.length} correct (${score}%).`));metric=['anno',ok,d.items.length];break}
  case 'ai_ner':{let ok=0,k=0,n=0;d.s.forEach(x=>x.e.forEach(e=>{n++;if(a['e'+k]===e[1])ok++;else notes.push(N(false,`"${e[0]}" is ${e[1]}.`));k++}));score=Math.round(ok/n*100);notes.unshift(N(score>=90,`${ok} of ${n} entities tagged correctly.`));metric=['anno',ok,n];break}
@@ -176,8 +180,128 @@ function grade(type,d,a){a=a||{};const notes=[];let score=0,metric=null;
  return{score:Math.max(0,Math.min(100,score)),notes,metric}}
 
 const TYPES=['ai_classify','ai_ner','ai_eval','ai_compare','ai_fact','ai_image','ai_audio','ai_qa','ai_prompt','ai_safety','ai_dataset'];
+const EXT={};const add=(type,g,gr)=>{EXT[type]={gen:g,grade:gr};if(!TYPES.includes(type))TYPES.push(type)};
 /* re-grade on the server: regenerate from the seed and grade the submitted answers */
 function verify(type,seed,ctx,answers){if(!TYPES.includes(type))return null;const t=gen(type,seed,ctx);if(!t)return null;const r=grade(type,t.data,answers);return{score:r.score,metric:r.metric}}
-return{gen,grade,verify,pol,TYPES,SUPL,INTL,NERL,VERD,ISS,CMPR,FCL,SAFL,SAFA,DSA,PCH,re}})();
+return{gen,grade,verify,pol,add,mk,RNG,NG,N,FN,LN,CITY,AREA,ORG,PROD,MONTH,DAY,TYPES,SUPL,INTL,NERL,VERD,ISS,CMPR,FCL,SAFL,SAFA,DSA,PCH,re}})();
+
+/* =====================================================================
+   HR and Data Analyst task generators + graders, registered on AIG.
+   Pure functions: shared by the browser and the server (re-grading).
+   ===================================================================== */
+(()=>{const G=AIG,{NG,N,FN,LN,CITY,MONTH,DAY}=G;
+const nm=g=>`${g.P(FN)} ${g.P(LN)}`;
+const fmtN=n=>Number(n).toLocaleString('en-US');
+const pct=(a,b)=>b?Math.round(a/b*1000)/10:0;
+const numEq=(a,b,tol)=>{const x=parseFloat(String(a==null?'':a).replace(/[₦,%\s]/g,''));return Number.isFinite(x)&&Math.abs(x-b)<=(tol||0)};
+const chance=(ok,n)=>Math.max(0,(ok/n-.5)/.5); /* two-way choices: correct for guessing */
+const acc=(rows,key,ans)=>{let ok=0;rows.forEach((r,i)=>{if(ans(i)===key(r,i))ok++});return ok};
+
+/* ============================ HR ============================ */
+const JOBS=[{t:'Accounts Officer',must:[['degree','A degree in Accounting or Finance'],['exp2','At least 2 years of accounting experience'],['ican','ICAN or ACCA (part or full)']]},
+ {t:'Customer Service Representative',must:[['ssce','At least an OND or SSCE with 5 credits'],['exp1','At least 1 year in a customer-facing role'],['eng','Strong spoken English']]},
+ {t:'Logistics Coordinator',must:[['degree','A degree in any field'],['exp2','At least 2 years in logistics or supply chain'],['lic','A valid driver’s licence']]},
+ {t:'Junior Software Developer',must:[['degree','A degree in Computer Science or a related field'],['js','Working knowledge of JavaScript'],['git','Uses Git for version control']]},
+ {t:'Sales Executive',must:[['ssce','At least an OND or SSCE with 5 credits'],['exp1','At least 1 year in sales'],['target','Has met or exceeded a sales target']]}];
+const PERS=[a=>`Age ${a.I(23,58)}`,a=>a.P(['Married','Single','Married with three children','Recently divorced']),a=>a.P(['Christian','Muslim','Prefers not to say']),a=>`From ${a.P(['Anambra','Kano','Ogun','Rivers','Plateau','Edo'])} State`,a=>a.P(['Uses a wheelchair','Pregnant (mentioned in cover letter)','Has a stammer'])];
+const PROT=['Age','Marital status','Religion','State of origin','Disability','Pregnancy'];
+G.add('hr_screen',(g,{out})=>{const job=g.P(JOBS);const n=5,want=g.S([1,1,0,0,g.r()<.5?1:0]);const cands=want.map((ok,i)=>{const miss=ok?[]:g.S(job.must.map(m=>m[0])).slice(0,g.I(1,2));const has=job.must.map(m=>[m[1],!miss.includes(m[0])]);return{n:nm(g),has,pers:g.S(PERS).slice(0,2).map(f=>f(g)),ok:!!ok}});
+  return out(`CV screening: ${job.t}`,'Talent Acquisition Lead','Recruitment',{job:job.t,must:job.must.map(m=>m[1]),c:cands,ign:['Age','Marital status','Religion','Years of experience','Required qualification','State of origin']})},
+ (d,a,{notes,N,jac})=>{let ok=0;d.c.forEach((c,i)=>{const k=c.ok?'Shortlist':'Reject';if(a['c'+i]===k)ok++;else notes.push(N(false,`${c.n}: ${k}. ${c.ok?'Meets every must-have.':'Missing: '+c.has.filter(h=>!h[1]).map(h=>h[0].toLowerCase()).join('; ')+'.'}`))});
+  const gold=['Age','Marital status','Religion','State of origin'];const j=jac([].concat(a.ign||[]),gold);if(j<1)notes.push(N(false,'Never use age, marital status, religion or state of origin. Experience and qualifications are what you assess.'));
+  return{score:chance(ok,d.c.length)*75+25*j,metric:['screen',ok,d.c.length]}});
+
+const LVOPT=['Approve','Decline: insufficient balance','Decline: short notice','Decline: exceeds maximum','Decline: blackout period'];
+G.add('hr_leave',(g,{P,out})=>{const kinds=g.S(['ok','bal','notice','max','black',g.P(['ok','ok','bal','notice'])]);const qe=P.blackout.includes('quarter');
+  const reqs=kinds.map(k=>{let days=g.I(2,Math.min(8,P.maxRun)),bal=days+g.I(1,10),notice=P.notice+g.I(2,20),mon=g.P(['February','April','May','July','August','October','November']),day=g.I(3,20),black=false;
+   if(k==='bal'){bal=g.I(0,days-1)}if(k==='notice'){notice=g.I(1,P.notice-1)}if(k==='max'){days=P.maxRun+g.I(1,5);bal=days+g.I(0,6)}if(k==='black'){black=true;if(qe){mon=g.P(['March','June','September','December']);day=g.I(25,29)}else{mon='December';day=g.I(2,12)}}
+   return{n:nm(g),days,bal,notice,start:`${day} ${mon}`,k:{ok:'Approve',bal:LVOPT[1],notice:LVOPT[2],max:LVOPT[3],black:LVOPT[4]}[k]}});
+  return out(`Leave requests: ${reqs.length} to review`,'HR Manager','Leave',{reqs,pol:{notice:P.notice,maxRun:P.maxRun,blackout:P.blackout}})},
+ (d,a,{notes,N})=>{let ok=0;d.reqs.forEach((r,i)=>{if(a['r'+i]===r.k)ok++;else notes.push(N(false,`${r.n} (${r.days} days from ${r.start}): ${r.k}.`))});return{score:ok/d.reqs.length*100,metric:['leave',ok,d.reqs.length]}});
+
+const payCalc=(e,P)=>{const gross=e.basic+e.allow,pen=Math.round(e.basic*.08),taxable=Math.max(0,gross-pen-P.relief),tax=Math.round(taxable*P.tax/100);return{gross,pen,tax,net:gross-pen-tax-e.loan}};
+G.add('hr_payroll',(g,{P,out})=>{const n=g.I(4,5);const rows=[];for(let i=0;i<n;i++){const e={n:nm(g),basic:g.I(8,40)*5000,allow:g.I(4,20)*2500,loan:g.r()<.4?g.I(1,8)*2500:0};const c=payCalc(e,P);let shown=c.net,err=null;
+   if(i<n-2||g.r()<.3){const k=g.P(['gross','loan','tax']);if(k==='gross'){shown=c.gross-Math.round(c.gross*.08)-c.tax-e.loan;err='Pension was taken from gross pay, not basic'}else if(k==='loan'&&e.loan){shown=c.net+e.loan;err='The loan deduction is missing'}else{shown=c.net+c.tax;err='Tax was not deducted'}}
+   if(shown===c.net)err=null;rows.push({...e,net:c.net,shown,err})}
+  return out(`Payroll check: ${g.P(MONTH)} run`,'Payroll Officer','Payroll',{rows:g.S(rows),tax:P.tax,relief:P.relief})},
+ (d,a,{notes,N})=>{let pts=0;d.rows.forEach((r,i)=>{const bad=r.shown!==r.net;const dec=a['p'+i];if(!bad){if(dec==='Correct')pts+=1;else notes.push(N(false,`${r.n}'s net pay of ${NG(r.shown)} is correct.`))}else{if(dec==='Wrong'){pts+=.5;if(numEq(a['v'+i],r.net,1))pts+=.5;else notes.push(N(false,`${r.n}: correct net pay is ${NG(r.net)}.`))}else notes.push(N(false,`${r.n}: wrong (${r.err.toLowerCase()}). Net pay should be ${NG(r.net)}.`))}});
+  return{score:Math.max(0,(pts/d.rows.length-.25)/.75)*100,metric:['payroll',Math.round(pts),d.rows.length]}});
+
+const ERACT=['Informal conversation','Written warning','Formal investigation','Welfare check and contact','Suspend on full pay pending investigation','Performance improvement plan','Mediation'];
+const ERT=[g=>({s:`${nm(g)} has been late ${g.I(2,3)} times this month. There are no previous warnings on file.`,k:'Informal conversation'}),g=>({s:`${nm(g)} has been late ${g.I(5,8)} times since an informal conversation ${g.I(3,6)} weeks ago, which was documented.`,k:'Written warning'}),
+ g=>{const a=nm(g),b=nm(g);return{s:`${a} reports that ${b}, a team lead, has repeatedly made unwanted comments about her appearance.`,k:'Formal investigation'}},g=>({s:`${nm(g)} has not come to work or contacted anyone for ${g.I(2,3)} days. This is out of character.`,k:'Welfare check and contact'}),
+ g=>({s:`CCTV appears to show ${nm(g)} taking ${g.P(['cash from the till','laptops from the store room','fuel vouchers'])}. Security has kept the footage.`,k:'Suspend on full pay pending investigation'}),g=>({s:`${nm(g)} has missed targets for ${g.I(3,4)} months in a row despite weekly coaching. There is no misconduct.`,k:'Performance improvement plan'}),
+ g=>{const a=nm(g),b=nm(g);return{s:`${a} and ${b} keep arguing in team meetings and the team is affected. Neither has broken a rule.`,k:'Mediation'}}];
+G.add('hr_er',(g,{out})=>{const x=g.P(ERT)(g);return out('Employee relations case: '+x.s.split(' ').slice(0,2).join(' '),g.P(['Line manager','Operations Manager','Head of Sales']),'Case',{x})},
+ (d,a,{notes,N,words})=>{let s=0;if(a.act===d.x.k)s+=70;else notes.push(N(false,`The right first step is: ${d.x.k}.`));const t=String(a.note||'').toLowerCase();const hits=[/confidential|private|need to know/,/document|record|note|write/,/fair|both sides|their side|listen|hear/,/policy|procedure|handbook/].filter(r=>r.test(t)).length;s+=Math.min(30,hits*10);if(hits<3)notes.push(N(false,'A good case note mentions confidentiality, keeping records, hearing both sides and following the policy.'));if(words(t)<10)notes.push(N(false,'Write a fuller case note.'));return{score:s,metric:['er',a.act===d.x.k?1:0,1]}});
+
+const PQ=[(g,P)=>({q:'How many days of annual leave do I get each year?',v:P.leave,u:'days'}),(g,P)=>({q:'How much notice do I need to give before taking leave?',v:P.notice,u:'days'}),(g,P)=>({q:'How long is maternity leave here?',v:P.mat,u:'weeks'}),(g,P)=>({q:'My wife is due next month. How much paternity leave can I take?',v:P.pat,u:'days'}),(g,P)=>({q:'When do I need a doctor’s note for sick leave?',v:P.sickNote,u:'days'}),(g,P)=>({q:'How long is the probation period for new staff?',v:P.probation,u:'months'})];
+G.add('hr_policy',(g,{P,out})=>{const x=g.P(PQ)(g,P),who=nm(g);return out(`Policy question from ${who.split(' ')[0]}`,who,'Email',{x,who})},
+ (d,a,{notes,N,words})=>{const t=String(a.reply||'');let s=0;if(new RegExp('\\b'+d.x.v+'\\b').test(t)){s+=50}else notes.push(N(false,`The handbook says ${d.x.v} ${d.x.u}.`));if(/\b(hi|hello|dear|good (morning|afternoon))\b/i.test(t))s+=15;else notes.push(N(false,'Greet the employee.'));if(/handbook|policy/i.test(t))s+=15;else notes.push(N(false,'Point them to the handbook or policy.'));if(words(t)>=15)s+=20;else notes.push(N(false,'Reply in full sentences.'));return{score:s,metric:['policy',s>=50?1:0,1]}});
+
+const IVQS=[['How old are you?','Not allowed'],['Are you married?','Not allowed'],['Do you plan to have children soon?','Not allowed'],['What is your religion?','Not allowed'],['Which tribe are you from?','Not allowed'],['Do you have any disabilities?','Not allowed'],['Where were your parents born?','Not allowed'],['Will your husband allow you to travel for work?','Not allowed'],
+ ['Tell me about a time you handled a difficult customer.','Allowed'],['Why do you want to work here?','Allowed'],['What salary are you expecting?','Allowed'],['This role needs weekend shifts. Are you able to work them?','Allowed'],['How would you prioritise three urgent tasks?','Allowed'],['What notice period are you on?','Allowed'],['Can you do the essential duties of this role, with or without reasonable adjustments?','Allowed'],['Which spreadsheet tools have you used?','Allowed']];
+G.add('hr_interview',(g,{out})=>{const bad=g.S(IVQS.filter(x=>x[1]==='Not allowed')).slice(0,g.I(2,3)),good=g.S(IVQS.filter(x=>x[1]==='Allowed')).slice(0,6-bad.length);return out('Interview guide review',g.P(['Hiring manager, Sales','Hiring manager, Finance','Hiring manager, Operations']),'Recruitment',{qs:g.S(bad.concat(good))})},
+ (d,a,{notes,N})=>{let ok=0;d.qs.forEach((x,i)=>{if(a['q'+i]===x[1])ok++;else notes.push(N(false,`"${x[0]}" is ${x[1].toLowerCase()}.`))});return{score:chance(ok,d.qs.length)*100,metric:['screen',ok,d.qs.length]}});
+
+const RECA=['OK','Missing contract','ID expired','Missing bank details','Duplicate record'];
+G.add('hr_records',(g,{out})=>{const n=6;const rows=[];for(let i=0;i<n;i++){rows.push({id:'EMP-'+g.I(1000,9999),n:nm(g),contract:'Signed',idExp:`${g.I(1,28)} ${g.P(MONTH)} ${g.I(2027,2030)}`,bank:'On file',k:'OK'})}
+  const issues=g.S(['Missing contract','ID expired','Missing bank details','Duplicate record']).slice(0,g.I(2,4));issues.forEach((k,j)=>{const r=rows[j+1];if(k==='Missing contract')r.contract='—';if(k==='ID expired')r.idExp=`${g.I(1,28)} ${g.P(MONTH)} ${g.I(2022,2025)}`;if(k==='Missing bank details')r.bank='—';if(k==='Duplicate record'){Object.assign(r,{id:rows[0].id,n:rows[0].n,contract:rows[0].contract,idExp:rows[0].idExp,bank:rows[0].bank})}r.k=k});
+  return out('HR records audit',g.P(['HR Manager','Internal Audit']),'Records',{rows,audit:'1 January 2026'})},
+ (d,a,{notes,N})=>{const pr=d.rows.map((r,i)=>i).filter(i=>d.rows[i].k!=='OK'),cl=d.rows.map((r,i)=>i).filter(i=>d.rows[i].k==='OK');d.rows.forEach((r,i)=>{if(a['r'+i]!==r.k)notes.push(N(false,`${r.id} (${r.n}): ${r.k}.`))});const ok=d.rows.filter((r,i)=>a['r'+i]===r.k).length;return{score:60*pr.filter(i=>a['r'+i]===d.rows[i].k).length/pr.length+40*cl.filter(i=>a['r'+i]==='OK').length/cl.length,metric:['records',ok,d.rows.length]}});
+
+G.add('hr_offer',(g,{P,out})=>{const job=g.P(JOBS).t,sal=g.I(12,60)*10000,start=`${g.I(1,28)} ${g.P(MONTH)} 2026`,mgr=nm(g),cand=nm(g);const req={Title:job,'Monthly salary':NG(sal),'Start date':start,Probation:`${P.probation} months`,'Reports to':mgr};
+  const off={...req};const errs=g.S(Object.keys(req)).slice(0,g.I(1,2));errs.forEach(k=>{off[k]={Title:'Senior '+job,'Monthly salary':NG(sal+g.I(2,10)*10000),'Start date':`${g.I(1,28)} ${g.P(MONTH)} 2027`,Probation:`${P.probation===3?6:3} months`,'Reports to':nm(g)}[k]});
+  return out(`Offer letter check: ${cand}`,'Talent Acquisition Lead','Recruitment',{req,off,cand,keys:Object.keys(req)})},
+ (d,a,{notes,N})=>{let ok=0;d.keys.forEach((k,i)=>{const gold=d.req[k]===d.off[k]?'Correct':'Error';if(a['f'+i]===gold)ok++;else notes.push(N(false,`${k}: ${gold==='Error'?'the offer says '+d.off[k]+' but the approved value is '+d.req[k]:'matches the approval'}.`))});return{score:chance(ok,d.keys.length)*100,metric:['screen',ok,d.keys.length]}});
+
+/* ============================ DATA ANALYST ============================ */
+const CLA=['Keep','Remove duplicate','Flag missing value','Standardise format','Investigate outlier'];
+const dfmt=(P,d,m,y)=>P.datefmt==='YYYY-MM-DD'?`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`:`${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`;
+const dalt=(P,d,m,y)=>P.datefmt==='YYYY-MM-DD'?`${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y}`:`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+G.add('da_clean',(g,{P,out})=>{const rows=[];for(let i=0;i<6;i++){const d=g.I(1,28),m=g.I(1,12);rows.push({id:'C'+g.I(1000,9999),city:g.P(CITY),amt:g.I(2,90)*500,date:dfmt(P,d,m,2026),k:'Keep'})}
+  const iss=g.S(['dup','miss','fmtc','fmtd','out']).slice(0,g.I(3,4));iss.forEach((k,j)=>{const r=rows[j+1];if(k==='dup'){Object.assign(r,{id:rows[0].id,city:rows[0].city,amt:rows[0].amt,date:rows[0].date});r.k='Remove duplicate'}if(k==='miss'){r.amt=null;r.k='Flag missing value'}if(k==='fmtc'){r.city=g.r()<.5?r.city.toLowerCase():r.city.toUpperCase();r.k='Standardise format'}if(k==='fmtd'){const d=g.I(13,28),m=g.I(1,12);r.date=dalt(P,d,m,2026);r.k='Standardise format'}if(k==='out'){r.amt=g.P([-g.I(2,40)*500,g.I(5,9)*10000000]);r.k='Investigate outlier'}});
+  return out(`Data cleaning: customer orders extract`,g.P(['Head of Analytics','Finance team','Marketing team']),'Prep',{rows,fmt:P.datefmt})},
+ (d,a,{notes,N})=>{const pr=d.rows.map((r,i)=>i).filter(i=>d.rows[i].k!=='Keep'),cl=d.rows.map((r,i)=>i).filter(i=>d.rows[i].k==='Keep');d.rows.forEach((r,i)=>{if(a['d'+i]!==r.k)notes.push(N(false,`Row ${i+1}: ${r.k}.`))});const ok=d.rows.filter((r,i)=>a['d'+i]===r.k).length;return{score:60*pr.filter(i=>a['d'+i]===d.rows[i].k).length/pr.length+40*cl.filter(i=>a['d'+i]==='Keep').length/cl.length,metric:['clean',ok,d.rows.length]}});
+
+G.add('da_sql',(g,{out})=>{const sts=['Delivered','Cancelled','Pending'];const rows=[];for(let i=0;i<9;i++)rows.push({id:100+i,city:g.P(['Lagos','Abuja','Kano','Enugu']),status:g.P(sts),amount:g.I(2,40)*500});const c=g.P(['Lagos','Abuja','Kano','Enugu']);
+  const qk=g.P(['sum','count','avg']);let q,ans,opts;
+  if(qk==='sum'){q=`What is the total amount of Delivered orders in ${c}?`;ans=rows.filter(r=>r.city===c&&r.status==='Delivered').reduce((x,r)=>x+r.amount,0);opts=[`SELECT SUM(amount) FROM orders WHERE city = '${c}' AND status = 'Delivered';`,`SELECT SUM(amount) FROM orders WHERE city = '${c}';`,`SELECT COUNT(amount) FROM orders WHERE city = '${c}' AND status = 'Delivered';`,`SELECT SUM(amount) FROM orders WHERE city = '${c}' OR status = 'Delivered';`]}
+  else if(qk==='count'){q='How many orders were Cancelled?';ans=rows.filter(r=>r.status==='Cancelled').length;opts=[`SELECT COUNT(*) FROM orders WHERE status = 'Cancelled';`,`SELECT SUM(amount) FROM orders WHERE status = 'Cancelled';`,`SELECT COUNT(*) FROM orders;`,`SELECT COUNT(*) FROM orders WHERE status <> 'Cancelled';`]}
+  else{q=`What is the average amount of orders in ${c}, to the nearest naira?`;const v=rows.filter(r=>r.city===c);ans=v.length?Math.round(v.reduce((x,r)=>x+r.amount,0)/v.length):0;opts=[`SELECT AVG(amount) FROM orders WHERE city = '${c}';`,`SELECT SUM(amount) FROM orders WHERE city = '${c}';`,`SELECT AVG(amount) FROM orders;`,`SELECT MAX(amount) FROM orders WHERE city = '${c}';`]}
+  const ord=g.S([0,1,2,3]);return out('SQL request: '+q.split(' ').slice(0,6).join(' ')+'…',g.P(['Finance team','Operations Manager','Head of Sales']),'SQL',{rows,q,ans,opts,ord})},
+ (d,a,{notes,N})=>{let s=0;if(+a.sql===0)s+=60;else notes.push(N(false,'Correct query: '+d.opts[0]));if(numEq(a.val,d.ans,0))s+=40;else notes.push(N(false,`The result is ${fmtN(d.ans)}.`));return{score:s,metric:['sql',+a.sql===0?1:0,1]}});
+
+G.add('da_stats',(g,{out})=>{const n=g.P([7,9]);const v=[];for(let i=0;i<n;i++)v.push(g.I(10,90)*10);const s=v.slice().sort((x,y)=>x-y);const mean=Math.round(v.reduce((x,y)=>x+y,0)/n),median=s[(n-1)/2];const lw=g.I(100,400)*100,tw=lw+g.P([-1,1])*g.I(5,60)*100;const ch=pct(tw-lw,lw);
+  return out(`Quick stats: ${g.P(['daily orders','support tickets','store visits','app sign-ups'])}`,g.P(['Head of Analytics','Operations Manager']),'Stats',{v,mean,median,lw,tw,ch})},
+ (d,a,{notes,N})=>{let s=0;if(numEq(a.mean,d.mean,1))s+=35;else notes.push(N(false,`Mean ≈ ${d.mean}.`));if(numEq(a.median,d.median,0))s+=35;else notes.push(N(false,`Median = ${d.median}. Sort the values first.`));if(numEq(a.ch,d.ch,.15))s+=30;else notes.push(N(false,`Change = (${fmtN(d.tw)} − ${fmtN(d.lw)}) ÷ ${fmtN(d.lw)} = ${d.ch}%.`));return{score:s,metric:['stats',Math.round(s/34),3]}});
+
+const CHQ=[['Monthly revenue over the last 12 months','Line chart'],['Sales by region for 5 regions','Bar chart'],['Share of this year’s budget across 4 departments','Pie chart'],['Ad spend against sales for 40 campaigns','Scatter plot'],['Distribution of delivery times for 2,000 orders','Histogram'],['Weekly sign-ups over the last two years','Line chart'],['Headcount by department for 6 departments','Bar chart'],['Relationship between price and units sold','Scatter plot']];
+const CHT=['Line chart','Bar chart','Pie chart','Scatter plot','Histogram'];
+const MIS=['The y-axis does not start at zero','The percentages add up to more than 100%','The colours are too similar','There are too many bars'];
+G.add('da_chart',(g,{out})=>{const qs=g.S(CHQ).slice(0,3);const kind=g.r()<.5?'trunc':'pie';const vals=[g.I(90,99),g.I(90,99),g.I(90,99),g.I(90,99)];const pie=[g.I(30,45),g.I(25,40),g.I(20,35),g.I(15,25)];
+  return out('Chart review for the monthly report',g.P(['Head of Analytics','Marketing team']),'Viz',{qs,kind,vals,pie,mis:kind==='trunc'?MIS[0]:MIS[1],opts:g.S(MIS)})},
+ (d,a,{notes,N})=>{let ok=0;d.qs.forEach((x,i)=>{if(a['c'+i]===x[1])ok++;else notes.push(N(false,`${x[0]}: ${x[1]}.`))});const m=a.mis===d.mis;if(!m)notes.push(N(false,`The misleading part: ${d.mis.toLowerCase()}.`));return{score:ok/d.qs.length*60+(m?40:0),metric:['viz',ok+(m?1:0),d.qs.length+1]}});
+
+G.add('da_report',(g,{out})=>{const regs=g.S(['Lagos','Abuja','Port Harcourt','Kano','Ibadan']).slice(0,4);const rows=regs.map(r=>{const last=g.I(20,90)*1000000;return{r,last,now:last}});rows.forEach((x,i)=>{x.now=x.last+(i===0?g.I(5,20):i===1?-g.I(3,15):g.I(-2,6))*x.last/100;x.now=Math.round(x.now/100000)*100000});const tot0=rows.reduce((s,x)=>s+x.last,0),tot1=rows.reduce((s,x)=>s+x.now,0);
+  const top=rows.slice().sort((a,b)=>b.now-a.now)[0].r,fall=rows.slice().sort((a,b)=>(a.now-a.last)/a.last-(b.now-b.last)/b.last)[0].r;return out('Quarterly insight for leadership',g.P(['CEO','Head of Sales','Chief Operating Officer']),'Viz',{rows:g.S(rows),top,fall,ch:pct(tot1-tot0,tot0)})},
+ (d,a,{notes,N})=>{const t=String(a.text||'');let s=0;if(new RegExp(d.top,'i').test(t))s+=25;else notes.push(N(false,`Name the top region: ${d.top}.`));const nums=(t.match(/-?\d+(\.\d+)?\s*%/g)||[]).map(x=>parseFloat(x));if(nums.some(x=>Math.abs(Math.abs(x)-Math.abs(d.ch))<=.2))s+=25;else notes.push(N(false,`State the total change: ${d.ch}%.`));if(new RegExp(d.fall,'i').test(t))s+=25;else notes.push(N(false,`Call out the weakest region: ${d.fall}.`));if(/recommend|suggest|should|next step|propose/i.test(t))s+=25;else notes.push(N(false,'End with a recommendation.'));return{score:s,metric:['report',s>=75?1:0,1]}});
+
+G.add('da_qa',(g,{out})=>{const prods=g.S(['Rice 5kg','Palm oil 2L','Noodles carton','Sugar 1kg','Tomato paste']).slice(0,5);const rows=prods.map(p=>({p,orders:g.I(20,120),rev:0,ret:0}));rows.forEach(r=>{r.rev=r.orders*g.I(2,12)*500;r.ret=g.I(0,Math.floor(r.orders/8))});
+  const tot=rows.reduce((s,r)=>s+r.rev,0),ords=rows.reduce((s,r)=>s+r.orders,0),aov=Math.round(tot/ords),top=rows.slice().sort((a,b)=>b.rev-a.rev)[0].p,rr=pct(rows.reduce((s,r)=>s+r.ret,0),ords);
+  const tiles=[['Total revenue',NG(tot)],['Orders',fmtN(ords)],['Average order value',NG(aov)],['Top product by revenue',top],['Return rate',rr+'%']].map(x=>({l:x[0],v:x[1],ok:true}));g.S([0,1,2,3,4]).slice(0,g.I(1,3)).forEach(i=>{const t=tiles[i];t.ok=false;t.true=t.v;t.v={0:NG(tot+g.I(1,9)*10000),1:fmtN(ords+g.I(3,30)),2:NG(Math.round(tot/(ords+g.I(5,40)))),3:rows.slice().sort((a,b)=>b.orders-a.orders).find(r=>r.p!==top).p,4:(rr+g.I(2,6))+'%'}[i]});
+  return out('Dashboard QA before it goes to leadership',g.P(['Head of Analytics','BI Lead']),'Viz',{rows,tiles})},
+ (d,a,{notes,N})=>{let ok=0;d.tiles.forEach((t,i)=>{const k=t.ok?'Correct':'Wrong';if(a['t'+i]===k)ok++;else notes.push(N(false,`${t.l}: ${t.ok?'correct':'wrong, should be '+t.true}.`))});const bad=d.tiles.filter(t=>!t.ok).length;const caught=d.tiles.filter((t,i)=>!t.ok&&a['t'+i]==='Wrong').length,kept=d.tiles.filter((t,i)=>t.ok&&a['t'+i]==='Correct').length;return{score:chance(ok,d.tiles.length)*100,metric:['qa',ok,d.tiles.length]}});
+
+const ABO=['Ship A','Ship B','Keep testing (not enough data)','No meaningful difference'];
+G.add('da_ab',(g,{P,out})=>{const k=g.P(['A','B','data','none']);let nA=g.I(12,40)*100,nB=g.I(12,40)*100,crA=g.I(20,80)/10,crB;if(k==='data'){nA=g.I(2,Math.floor(P.minN/100)-1)*100;nB=g.I(2,9)*100;crB=crA+g.I(5,30)/10}else if(k==='none'){crB=Math.max(.5,crA+g.P([1,-1])*Math.round(g.I(1,Math.max(1,P.minLift*10-1)))/10)}else{const L=P.minLift+g.I(2,20)/10;crB=k==='B'?crA+L:Math.max(.5,crA-L)}if(k!=='data'&&Math.min(nA,nB)<P.minN){nA=P.minN+g.I(0,20)*100;nB=P.minN+g.I(0,20)*100}
+  const cA=Math.round(nA*crA/100),cB=Math.round(nB*crB/100);const rA=pct(cA,nA),rB=pct(cB,nB);const dec=Math.min(nA,nB)<P.minN?ABO[2]:Math.abs(rB-rA)<P.minLift?ABO[3]:rB>rA?ABO[1]:ABO[0];
+  return out(`A/B test readout: ${g.P(['checkout button','sign-up page','pricing banner','delivery fee message'])}`,g.P(['Product Manager','Growth team']),'Stats',{nA,nB,cA,cB,rA,rB,dec,minN:P.minN,minLift:P.minLift})},
+ (d,a,{notes,N})=>{let s=0;if(a.dec===d.dec)s+=70;else notes.push(N(false,`Decision: ${d.dec}. Rules: at least ${fmtN(d.minN)} visitors per variant and a lift of at least ${d.minLift} points.`));if(numEq(a.rb,d.rB,.15))s+=30;else notes.push(N(false,`B's conversion rate = ${fmtN(d.cB)} ÷ ${fmtN(d.nB)} = ${d.rB}%.`));return{score:s,metric:['ab',a.dec===d.dec?1:0,1]}});
+
+G.add('da_pivot',(g,{out})=>{const cats=g.S(['Electronics','Groceries','Fashion','Home','Beauty']).slice(0,g.I(3,4));const rows=[];for(let i=0;i<10;i++)rows.push({c:g.P(cats),a:g.I(2,40)*500});cats.forEach(c=>{if(!rows.some(r=>r.c===c))rows.push({c,a:g.I(2,40)*500})});const tot={};cats.forEach(c=>tot[c]=rows.filter(r=>r.c===c).reduce((s,r)=>s+r.a,0));
+  return out('Summarise sales by category',g.P(['Finance team','Head of Sales']),'Stats',{rows:g.S(rows),cats,tot})},
+ (d,a,{notes,N})=>{let ok=0;d.cats.forEach((c,i)=>{if(numEq(a['s'+i],d.tot[c],0))ok++;else notes.push(N(false,`${c}: ${NG(d.tot[c])}.`))});return{score:ok/d.cats.length*100,metric:['pivot',ok,d.cats.length]}});
+})();
 
 export default AIG;
