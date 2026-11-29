@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-11-29: Recruitment, assessment and job readiness
+
+- Interview bank grows from 36 to 124 questions (6 careers × 10 categories × 5 seniority bands: entry, junior, mid, senior, management), each with a rubric, follow-up prompts, a model answer and why it works.
+- Questions are chosen by career, position level (CV experience or the level already held), company tier (top tiers stretch one band), stage and category mix; seen questions and same-meaning "families" are avoided.
+- Exam mode (real applications): after each stage, question-by-question feedback: your answer, what you got right, what was missing, a stronger answer, why it works; partial credit (correct / partly correct / incorrect). Aptitude questions show worked answers; judgement questions show the best answer and why. Feedback is saved with the application record. Decisions list strengths and weaknesses in plain words.
+- Learning mode (Practice Centre): practice interviews at any level with hints, instant explanations, retries and AI coaching; a practice test with worked answers. Nothing affects applications or reviews.
+- Career Reality Preview for every career: the real job, a typical day, challenges, apps, skills, measurement and path, plus a real sample task with step-by-step guidance and feedback.
+- Academy lessons for Customer Care, IT and VA (5 each); lesson answers now explain why and link to a practice task.
+- Practical assessments are set at the position's level. Onboarding is a 7-step walkthrough (role, team, apps, key policies with this company's numbers, measurement, first weeks). Shift 1 is guided (60% of tasks, 1.6× time, step-by-step hints), shift 2 independent (80%, 1.25×), then standard.
+- Recommendations from weak task types, application criteria and practice categories, with progress since first recommended.
+- AI (Cloudflare first, Gemini fallback): rewords questions without changing meaning or numbers, asks one probing follow-up after a complete answer, and coaches in practice. All validated on the server; the AI never scores or decides hiring.
+
 ## 2026-11-29: Career & character intelligence
 
 - One shared AI brain for Cloudflare Workers AI (first) and Google Gemini (fallback); both get the same knowledge and the same reply checks. No AI means built-in lines; nothing official ever depends on the AI.

@@ -3,7 +3,7 @@ import { api } from './platform';
 
 /* AI admin: only shown to accounts listed in ADMIN_EMAILS (the server enforces this too). */
 const CAREERS: Record<string, string> = { cs: 'Customer Support', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst' };
-const KINDS: [string, string][] = [['customer', 'Customer'], ['colleague', 'Coworker'], ['manager', 'Manager'], ['executive', 'Executive'], ['interviewer', 'Interviewer'], ['event', 'Coworker heads-up'], ['taskstory', 'Task context (JSON)'], ['feedback', 'Review comment'], ['cv', 'CV reader (JSON)']];
+const KINDS: [string, string][] = [['customer', 'Customer'], ['colleague', 'Coworker'], ['manager', 'Manager'], ['executive', 'Executive'], ['interviewer', 'Interviewer'], ['event', 'Coworker heads-up'], ['taskstory', 'Task context (JSON)'], ['feedback', 'Review comment'], ['iquestion', 'Interview question rewording (JSON)'], ['followup', 'Interview follow-up'], ['coach', 'Practice coach'], ['cv', 'CV reader (JSON)']];
 const SAMPLES: Record<string, { prompt: string; name: string; role: string; ptype: string; facts?: string; task?: string }> = {
   customer: { prompt: 'Conversation so far:\nCUSTOMER: My order ORD-55120 is 6 days late!\nAGENT: I\'m sorry. Let me check it now.\nCUSTOMER:', name: 'Bisi Okafor', role: '', ptype: 'impatient' },
   colleague: { prompt: 'You: Hi, have you got a minute? I\'m stuck on something.\nThem:', name: 'Tunde Eze', role: 'Senior specialist', ptype: 'helpful' },
@@ -13,6 +13,9 @@ const SAMPLES: Record<string, { prompt: string; name: string; role: string; ptyp
   event: { prompt: 'Say this in your own words: "Heads up: the change freeze starts Friday."', name: 'Femi Lawal', role: 'Senior specialist', ptype: 'quiet', facts: 'Heads up: the change freeze starts Friday.' },
   taskstory: { prompt: 'Write the business context for this task.', name: '', role: '', ptype: '', task: 'Ticket: VPN keeps disconnecting for the Finance team (from Bola Ade, Finance)' },
   feedback: { prompt: 'Write your comment for this week\'s review.', name: 'Ada Eze', role: 'Line manager', ptype: 'mgr-supportive', facts: 'Weekly score 72. Strongest: Customer satisfaction 88. Weakest: Response time 54. 2 SLA breaches. 9 tasks completed.' },
+  iquestion: { prompt: 'Reword this interview question, keeping its meaning and facts.', name: 'Halima Musa', role: 'Hiring manager', ptype: '', facts: 'A customer has waited three weeks for a refund and now says they will post about it online. How do you handle it?' },
+  followup: { prompt: 'Interview question: "Users can\'t connect to the network. How do you investigate?"\nCandidate\'s answer: "I check how many users are affected, test IP, gateway and DNS, and raise an incident if it\'s wide."\nAsk one follow-up.', name: 'Tunde Eze', role: 'IT manager', ptype: 'mgr-analytical' },
+  coach: { prompt: 'Points covered: Acknowledges the frustration. Points missed: Commits to a timeline; Escalates to the right team. Give two sentences of coaching.', name: 'Coach Ada', role: 'Career coach', ptype: 'supportive', facts: 'Acknowledges the frustration; Commits to a timeline; Escalates to the right team' },
   cv: { prompt: 'Extract {"name","skills":[],"certs":[],"exp":[{"title","co","yrs"}]} from this CV: "Ada Okoro. HR Assistant at Brightline Realty, 2 years. Skills: recruitment, onboarding."', name: '', role: '', ptype: '' },
 };
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
@@ -100,7 +103,7 @@ function Try({ d }: { d: any }) {
       <label>Character role<input className="border rounded w-full px-2 py-1" value={role} onChange={e => setRole(e.target.value)} /></label>
       <label>Personality<select className="border rounded w-full px-1 py-1" value={ptype} onChange={e => setPtype(e.target.value)}><option value="">(none)</option>{(d.personalities || []).map((p: string) => <option key={p}>{p}</option>)}</select></label>
       <label>Relationship (0–100)<input type="number" className="border rounded w-full px-2 py-1" value={rel} onChange={e => setRel(+e.target.value)} /></label>
-      {(kind === 'feedback' || kind === 'event') && <label className="col-span-3">Facts from the game record<input className="border rounded w-full px-2 py-1" value={facts} onChange={e => setFacts(e.target.value)} /></label>}
+      {(kind === 'feedback' || kind === 'event' || kind === 'iquestion' || kind === 'coach') && <label className="col-span-3">Facts from the game record<input className="border rounded w-full px-2 py-1" value={facts} onChange={e => setFacts(e.target.value)} /></label>}
       {kind === 'taskstory' && <label className="col-span-3">Task title<input className="border rounded w-full px-2 py-1" value={task} onChange={e => setTask(e.target.value)} /></label>}
     </div>
     <textarea className="border rounded p-2 min-h-[100px]" value={msg} onChange={e => setMsg(e.target.value)} />

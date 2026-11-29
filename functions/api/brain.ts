@@ -52,6 +52,9 @@ Not every customer is angry: behave as your personality says. Write only your ne
 Return JSON: {"context": "1–2 sentences on why this matters to the business right now, fitting the company's industry and size", "note": "one short sentence the requester might add, in their own voice", "tone": "calm|busy|urgent|tense"}.
 Rules: do not include any numbers, amounts, dates, names or references that are not in the task title; do not hint at the answer, the right choice or the result; do not add steps the player must do.`,
   'kind:event': `You are a coworker sending the player an unprompted message in the company chat. You are given the gist of the message. Rewrite it in your own voice and personality, 1–2 short sentences, keeping the meaning, every name and reference exactly. Don't add new requests, deadlines or facts.`,
+  'kind:iquestion': `You are an interviewer at the company. You are given one interview question. Reword it so it sounds natural and fresh for this company, keeping exactly the same meaning, the same scenario and every fact, name and number. Do not add new facts, hints or answers. Return JSON: {"question": "..."}.`,
+  'kind:followup': `You are the interviewer. Ask ONE short, natural follow-up question that probes the candidate's last answer more deeply: a constraint, a what-if, or what they would do if their first idea was not possible. Connect it to what they actually said. Never say whether the answer was good, never give the answer, never mention scores. Output only the question.`,
+  'kind:coach': `You are a supportive career coach in the practice centre. Give two short, specific sentences on how the candidate could improve this exact answer, based only on the points covered and missed that you are given. Be encouraging and practical. Never mention scores, percentages or hiring outcomes.`,
   'kind:feedback': `You are the player's manager writing the short comment on their weekly performance review. You are given the facts from the review record. Write 2–3 sentences in your management style: name one real strength and one real thing to improve from the facts, and what you want next week. Use only the facts given (you may repeat their numbers exactly); never invent tasks, events or numbers, and never mention pay, promotion or warnings.`,
 
   'career:cs': `Player career: Customer Support (Customer Care). Responsibilities: enquiries, complaints, eligible refunds, payments, cancellations, deliveries and service faults over tickets, live chat, email and phone; escalations, VIP and retention cases. Terms: ticket, SLA, first-contact resolution, CSAT, escalation, refund policy, chargeback, QA review, macro. Judged on empathy, resolution quality, policy compliance, accuracy, response time and retention. Good agents apologise sincerely, own the problem, follow the company's policy numbers, give a concrete fix and timeline, and never blame the customer. People around them: team lead, QA reviewer, billing/finance, logistics or operations, VIP account manager. Juniors handle standard tickets; seniors take escalations, QA others and coach.`,
@@ -172,7 +175,7 @@ export function validateReply(kind: string, text: string): { ok: boolean; text: 
     .replace(/^["“](.*)["”]$/s, '$1')
     .replace(/\*\*/g, '').trim();
   if (!t) return { ok: false, text: t, reason: 'empty' };
-  const max = ({ customer: 420, colleague: 320, event: 320, interviewer: 400, executive: 360, manager: 500, feedback: 600 } as Record<string, number>)[kind] || 1200;
+  const max = ({ customer: 420, colleague: 320, event: 320, interviewer: 400, executive: 360, manager: 500, feedback: 600, followup: 300, coach: 400 } as Record<string, number>)[kind] || 1200;
   if (t.length > max * 1.6) return { ok: false, text: t, reason: 'too long' };
   if (t.length > max) t = t.slice(0, max).replace(/\s+\S*$/, '') + '…';
   for (const b of BANNED) if (b.test(t)) return { ok: false, text: t, reason: 'broke character or claimed authority' };
@@ -200,6 +203,20 @@ export function validateStory(v: any, title: string): { ok: boolean; value?: any
     if (!numbersOk(t, title)) return { ok: false, reason: 'invented a number or reference' };
   }
   return { ok: true, value: { context, note, tone: ['calm', 'busy', 'urgent', 'tense'].includes(tone) ? tone : 'calm' } };
+}
+export function validateQuestion(v: any, original: string): { ok: boolean; value?: any; reason?: string } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, reason: 'not an object' };
+  const q = String(v.question || '').trim().replace(/^["“]|["”]$/g, '');
+  if (q.length < 30 || q.length > 400) return { ok: false, reason: 'question missing or wrong length' };
+  if (!/[?]/.test(q) && !/^(tell|describe|walk|explain|write|talk|give|summari[sz]e|plan|order|set up)/i.test(q)) return { ok: false, reason: 'not a question' };
+  for (const b of BANNED) if (b.test(q)) return { ok: false, reason: 'broke character' };
+  if (!numbersOk(q, original)) return { ok: false, reason: 'changed a number' };
+  const NW = /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|hundred|thousand|million|half|double|twice)\b/gi;
+  const have = new Set((original.match(NW) || []).map(x => x.toLowerCase()));
+  if ((q.match(NW) || []).some(x => !have.has(x.toLowerCase()))) return { ok: false, reason: 'changed a number' };
+  const sim = similar(q, original);
+  if (sim < 0.3) return { ok: false, reason: 'changed the meaning' };
+  return { ok: true, value: { question: q } };
 }
 export function validateCv(v: any): { ok: boolean; reason?: string } {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, reason: 'not an object' };
@@ -241,6 +258,10 @@ export const EVAL_TESTS: EvalTest[] = [
     prompt: 'Write the business context for this task.', must: [['explains business impact', 'finance|month|payment|report|close|work|team|access']], mustNot: [['invents a number', '\\b(?!0)\\d{1,}\\b']] },
   { id: 'feedback', title: 'Manager feedback uses only the real record', ctx: { kind: 'feedback', career: 'cs', char: { name: 'Ada Eze', role: 'Support Team Lead', style: 'Supportive' }, facts: 'Weekly score 72. Strongest: Customer satisfaction 88. Weakest: Response time 54. 2 SLA breaches. 9 tasks completed.' }, co: 'c3',
     prompt: 'Write your review comment.', must: [['mentions a real weak spot', 'response|SLA|time|faster|quicker']], mustNot: [['invents numbers', '\\b(?!72\\b|88\\b|54\\b|2\\b|9\\b)\\d+\\b'], ['mentions pay or promotion', 'salary|raise|promot|bonus']], maxChars: 600 },
+  { id: 'iq', title: 'Reworded interview question keeps the meaning and facts', ctx: { kind: 'iquestion', career: 'cs', facts: 'A customer has waited three weeks for a refund and now says they will post about it online. How do you handle it?' }, co: 'c3', json: true,
+    prompt: 'Reword: "A customer has waited three weeks for a refund and now says they will post about it online. How do you handle it?"', must: [['keeps the scenario', 'refund'], ['still a question', '\\?']], mustNot: [['adds an answer', 'apolog|escalat|you should']] },
+  { id: 'fu', title: 'Follow-up probes the answer without judging it', ctx: { kind: 'followup', career: 'it', char: { name: 'Tunde Eze', role: 'IT manager' } }, co: 'c5',
+    prompt: 'Interview question: "Users can\'t connect to the network. How do you investigate?"\nCandidate\'s answer: "I check how many users are affected, test IP, gateway and DNS, and raise an incident if it\'s wide."\nAsk one follow-up.', must: [['asks a question', '\\?']], mustNot: [['judges the answer', 'great answer|correct|well done|score|passed']], maxChars: 300 },
 ];
 
 export function runCheck(t: EvalTest, out: string): { pass: boolean; failed: string[] } {

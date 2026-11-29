@@ -722,7 +722,7 @@ function IVfinish(){const{a,co,qs,ans}=IV;const right=qs.filter((q,i)=>ans[i]===
 /* assessment & training both run a single task inside a large modal */
 let SOLO=null;
 function soloStart(kind,role,type,co,appId,skill){const pol=policy(co);if(kind==='assess'&&!type)type={cs:pick(['cs_angry','cs_chat']),it:'it_net',va:pick(['va_schedule','va_triage']),ai:pick(['ai_classify','ai_eval']),hr:pick(['hr_leave','hr_interview']),da:pick(['da_sql','da_clean'])}[role];const types=TYPES[role].filter(x=>!TT[x].ai||CLOUD.ai);type=type||pick(types.filter(x=>!TT[x].ai));
- const ctx={co,pol,tier:co.tier,level:0,you:S.profile.name,boss:co.ceo,ceo:co.ceo};const g=TT[type].gen(ctx);
+ const ctx={co,pol,tier:co.tier,level:(kind==='assess'&&appId&&RS.assessLevel)?RS.assessLevel(appId,co,role):0,you:S.profile.name,boss:co.ceo,ceo:co.ceo};const g=TT[type].gen(ctx);
  const t={id:uid(),type,...g,st:{},pol,you:S.profile.name,arrive:0,sla:999,status:'progress'};
  SOLO={kind,role,co,t,appId,skill};ACT=t;
  $('#modal').innerHTML=`<div class="modal"><div class="card solo" style="width:min(1180px,100%);padding:0;display:grid;grid-template-columns:minmax(0,1fr) 340px;max-height:calc(100vh - 60px)"><div style="overflow:auto;padding:22px" id="solomain"></div><div style="overflow:auto;border-left:1px solid var(--line)">${kbHTML(role,co,pol)}</div></div></div>`;
