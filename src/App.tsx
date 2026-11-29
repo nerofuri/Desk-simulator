@@ -19,10 +19,10 @@ function AiTest() {
   const run = async () => {
     setSt({ busy: true });
     try {
-      const r = await fetch('/api/ai/ping', { credentials: 'same-origin' });
-      const j = await r.json();
+      const r = await fetch('/api/ai/ping', { credentials: 'same-origin', signal: AbortSignal.timeout(45_000) });
+      const j = await r.json().catch(() => ({ error: `The server replied with an error (${r.status}).` }));
       setSt(r.ok ? j : { ok: false, limited: r.status === 429, error: j.error || `Error ${r.status}` });
-    } catch { setSt({ ok: false, error: 'Could not reach the server.' }); }
+    } catch (e) { setSt({ ok: false, error: /timeout|abort/i.test(String((e as Error)?.name || e)) ? 'The server took more than 45 seconds to answer.' : 'Could not reach the server.' }); }
   };
   return (
     <div className="ai-test">

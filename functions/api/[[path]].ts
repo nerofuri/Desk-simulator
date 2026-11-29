@@ -264,8 +264,10 @@ async function deleteAccount({ req, env, user }: Ctx) {
 
 /* ---------- AI gateway: free providers in order (Groq, Gemini, Workers AI), quotas, caching, graceful failure ---------- */
 async function openAICompat(url: string, key: string, model: string, messages: unknown[], max_tokens: number, extra: Record<string, unknown> = {}): Promise<string> {
+  // every provider call has a time limit, so a slow provider can never hang the game
   const send = (x: Record<string, unknown>) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages, max_tokens, temperature: 0.7, ...x }) });
+    body: JSON.stringify({ model, messages, max_tokens, temperature: 0.7, ...x }), signal: AbortSignal.timeout(12_000) })
+    .catch(e => { throw new Error(`${new URL(url).host} ${String((e as Error)?.name) === 'TimeoutError' || /abort|timeout/i.test(String(e)) ? 'timed out after 12s' : 'unreachable'}`); });
   let r = await send(extra);
   // if a provider rejects an optional setting, retry once without it
   if (r.status === 400 && Object.keys(extra).length) r = await send({});
@@ -277,18 +279,25 @@ async function runModel(env: Env, messages: unknown[], max_tokens: number): Prom
 async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): Promise<{ text: string; provider: string; errors: string[] }> {
   const errors: string[] = [];
   if (env.GEMINI_API_KEY) {
-    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, Math.max(max_tokens * 4, 1024), { reasoning_effort: 'none' }); if (t) return { text: t, provider: 'Google Gemini · ' + (env.GEMINI_MODEL || 'gemini-flash-latest'), errors }; errors.push('Gemini returned an empty reply'); }
-    catch (e) { errors.push(String(e)); }
+    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, Math.max(max_tokens * 4, 1024), { reasoning_effort: 'none' }); if (t) return { text: t, provider: 'Google Gemini · ' + (env.GEMINI_MODEL || 'gemini-flash-latest'), errors }; errors.push('Gemini: returned an empty reply'); }
+    catch (e) { errors.push('Gemini: ' + String((e as Error).message || e)); }
   }
   if (env.GROQ_API_KEY) {
     try { const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages, max_tokens); if (t) return { text: t, provider: 'Groq · ' + (env.GROQ_MODEL || 'llama-3.3-70b-versatile'), errors }; }
-    catch (e) { errors.push(String(e)); }
+    catch (e) { errors.push('Groq: ' + String((e as Error).message || e)); }
   }
   if (env.AI) {
-    const out = await env.AI.run((env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct') as any, { messages, max_tokens } as any) as { response?: string };
-    return { text: String(out?.response ?? '').trim(), provider: 'Cloudflare Workers AI · ' + (env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct'), errors };
+    try {
+      const out = await Promise.race([
+        env.AI.run((env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct') as any, { messages, max_tokens } as any),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 15s')), 15_000)),
+      ]) as { response?: string };
+      const t = String(out?.response ?? '').trim();
+      if (t) return { text: t, provider: 'Cloudflare Workers AI · ' + (env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct'), errors };
+      errors.push('Workers AI: returned an empty reply');
+    } catch (e) { errors.push('Workers AI: ' + String((e as Error).message || e).split('\n')[0]); }
   }
-  throw new Error('All AI providers failed: ' + errors.join('; '));
+  throw new Error(errors.length ? errors.join(' · ') : 'No AI provider is configured.');
 }
 
 /* ---------- short system line (no long game guide, to keep requests small) ---------- */
