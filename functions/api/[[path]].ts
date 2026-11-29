@@ -263,9 +263,12 @@ async function deleteAccount({ req, env, user }: Ctx) {
 }
 
 /* ---------- AI gateway: free providers in order (Groq, Gemini, Workers AI), quotas, caching, graceful failure ---------- */
-async function openAICompat(url: string, key: string, model: string, messages: unknown[], max_tokens: number): Promise<string> {
-  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages, max_tokens, temperature: 0.7 }) });
+async function openAICompat(url: string, key: string, model: string, messages: unknown[], max_tokens: number, extra: Record<string, unknown> = {}): Promise<string> {
+  const send = (x: Record<string, unknown>) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model, messages, max_tokens, temperature: 0.7, ...x }) });
+  let r = await send(extra);
+  // if a provider rejects an optional setting, retry once without it
+  if (r.status === 400 && Object.keys(extra).length) r = await send({});
   if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
   const j = await r.json() as { choices?: { message?: { content?: string } }[] };
   return String(j.choices?.[0]?.message?.content ?? '').trim();
@@ -273,12 +276,12 @@ async function openAICompat(url: string, key: string, model: string, messages: u
 async function runModel(env: Env, messages: unknown[], max_tokens: number): Promise<string> { return (await runModelInfo(env, messages, max_tokens)).text; }
 async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): Promise<{ text: string; provider: string; errors: string[] }> {
   const errors: string[] = [];
-  if (env.GROQ_API_KEY) {
-    try { const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages, max_tokens); if (t) return { text: t, provider: 'Groq · ' + (env.GROQ_MODEL || 'llama-3.3-70b-versatile'), errors }; }
+  if (env.GEMINI_API_KEY) {
+    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, Math.max(max_tokens * 4, 1024), { reasoning_effort: 'none' }); if (t) return { text: t, provider: 'Google Gemini · ' + (env.GEMINI_MODEL || 'gemini-flash-latest'), errors }; errors.push('Gemini returned an empty reply'); }
     catch (e) { errors.push(String(e)); }
   }
-  if (env.GEMINI_API_KEY) {
-    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, max_tokens); if (t) return { text: t, provider: 'Google Gemini · ' + (env.GEMINI_MODEL || 'gemini-flash-latest'), errors }; }
+  if (env.GROQ_API_KEY) {
+    try { const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages, max_tokens); if (t) return { text: t, provider: 'Groq · ' + (env.GROQ_MODEL || 'llama-3.3-70b-versatile'), errors }; }
     catch (e) { errors.push(String(e)); }
   }
   if (env.AI) {

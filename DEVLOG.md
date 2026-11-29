@@ -108,3 +108,6 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 - Cross-department tasks: cs_botfix (AI bot misled a customer), it_newhire (HR new-starter access), va_brief (board line from the analytics pack).
 - HR and Data Analyst academies now 11 lessons each; first-use tips and Help Centre pages for all newer apps.
 - /api/tts: server voice for call clips (Workers AI), only for real clips rebuilt from the seed, quota-counted and cached in R2.
+
+## AI provider order
+- Gemini is tried first, then Groq, then Workers AI. Gemini's thinking step is switched off for these short replies (reasoning_effort "none", retried without it if rejected) and it gets a larger token allowance, because thinking tokens count against max_tokens and could leave the reply empty. An empty Gemini reply is reported in the AI connection test.
