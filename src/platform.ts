@@ -53,6 +53,10 @@ export function installPlatform(user: User) {
   w.__aiStatus = () => fetch('/api/ai/status', { credentials: 'same-origin' }).then(r => r.json());
 
   // Weekly reviews and employment history go to D1 so the career record survives save resets.
+  // AI Training tasks are re-graded on the server from their seed; the server's score is the one recorded.
+  w.__aiVerify = (p: unknown) =>
+    fetch('/api/verify', { method: 'POST', body: JSON.stringify(p), credentials: 'same-origin', headers: { 'content-type': 'application/json' } })
+      .then(r => (r.ok ? r.json() : null));
   w.__onRecord = (r: unknown) => {
     fetch('/api/record', { method: 'POST', body: JSON.stringify(r), credentials: 'same-origin', headers: { 'content-type': 'application/json' } }).catch(() => {});
   };
