@@ -4678,7 +4678,7 @@ const jl=()=>S.job?S.job.level:0;
 const ACHX=[
  ['first_shift','career','common','First day done','Finish your first shift.',()=>[ST().shifts,1],{badge:'🌅'}],
  ['first_week','career','common','First week complete','Receive your first weekly performance review.',()=>[ST().shifts,1],{badge:'📅'},1],
- ['first_promo','career','uncommon','First promotion','Earn a promotion.',()=>[jl()>0?1:0,1],{title:'Rising Star'},1],
+ ['first_promo','career','uncommon','First promotion','Earn a promotion.',()=>[S.job&&S.job.startLevel!=null&&S.job.level>S.job.startLevel?1:0,1],{title:'Rising Star'},1],
  ['senior_pos','career','rare','Senior position','Reach a senior position (level 5).',()=>[jl(),5],{theme:'Ocean'},1],
  ['dept_mgr','career','epic','Department manager','Reach management level (level 7).',()=>[jl(),7],{decor:'Corner office plant',title:'Department Head'},1],
  ['top_pos','career','legendary','Top of the ladder','Reach the highest position in a career.',()=>[jl(),S.job?maxLvl(S.job.role):9],{theme:'Gold',title:'Executive'},1],
@@ -4750,7 +4750,7 @@ function achCheck(){if(achBusy||!S||!S.profile)return;achBusy=true;try{ACHX.forE
 {const _f=finishShift;finishShift=function(){const had=!!S.shift;const r=_f.apply(this,arguments);try{if(had){const s=ST();s.shifts++;const sc=(S.job&&S.job.scores)||[];if(sc.length){s.bestReview=Math.max(s.bestReview||0,sc[sc.length-1]);if(sc.length>=4)s.best4=Math.max(s.best4||0,Math.round(sc.slice(-4).reduce((x,y)=>x+y,0)/4))}achCheck()}}catch(e){}return r}}
 {const _s=RS.stageDone;RS.stageDone=(a,co,r,fa)=>{_s(a,co,r,fa);try{const P=RS.profile(co,a.role),k=a.rec.results[a.rec.results.length-1];if(k&&STAGE[k.k]&&STAGE[k.k][1]==='talk'&&r.score>=P.pass)ST().ivPass++;
  if(a.stage==='offer'&&a.stages&&a.stages.length>=5)ST().multi=1;if(k&&k.k==='practical'&&r.score>=85&&co.tier>=4)ST().hard++;achCheck()}catch(e){}}}
-{const _a=acceptOffer;acceptOffer=function(){const r=_a.apply(this,arguments);try{achCheck()}catch(e){}return r}}
+{const _a=acceptOffer;acceptOffer=function(){const r=_a.apply(this,arguments);try{if(S.job&&S.job.startLevel==null)S.job.startLevel=S.job.level;achCheck()}catch(e){}return r}}
 /* server knows the official list after a new login */
 async function achSync(){if(typeof window.__achList!=='function')return;try{const r=await window.__achList();if(!r||!Array.isArray(r.ids))return;S.ach=S.ach||[];r.ids.forEach(x=>{if(!achGot(x.id)&&AX(x.id))S.ach.push({id:x.id,w:x.week||0,at:x.at,src:x.source})});persist()}catch(e){}}
 setTimeout(()=>{achSync().then(achCheck)},800);
