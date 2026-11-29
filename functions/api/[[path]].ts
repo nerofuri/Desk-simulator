@@ -256,6 +256,8 @@ async function deleteAccount({ req, env, user }: Ctx) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM weekly_reviews WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM task_scores WHERE user_id = ?').bind(user!.id),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS achievements (user_id TEXT NOT NULL, ach_id TEXT NOT NULL, at INTEGER NOT NULL, source TEXT NOT NULL, career TEXT, PRIMARY KEY (user_id, ach_id))'),
+    env.DB.prepare('DELETE FROM achievements WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM employment_history WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user!.id),
     env.DB.prepare('DELETE FROM saves WHERE user_id = ?').bind(user!.id),
@@ -829,9 +831,62 @@ async function logError(env: Env, route: string, e: unknown) {
   try { await env.DB.prepare('INSERT INTO errors (at, route, message) VALUES (?, ?, ?)').bind(now(), route, String((e as Error)?.message ?? e).slice(0, 500)).run(); } catch { /* ignore */ }
 }
 
+/* ---------- achievements: unlocked once, server-checked where the server has the records ---------- */
+const ACH_IDS = new Set(['first_shift','first_week','first_promo','senior_pos','dept_mgr','top_pos','year1','year5','tasks10','tasks50','tasks250','no_miss','review90','review97','eotm','cs_star','it_solver','va_excellence','app_master','academy_all','certified','hard_assess','os_adv','first_interview','first_job','prestige','bigleague','multistage','onboarded','project','contest','recognition','triple','mentor_team','perfect_att','acting','bounce','honest','clean_exit','mission','story3','incident','h_turnaround','h_compat','h_script','h_spray','h_discrepancy','h_investigator']);
+let achReady = false;
+async function ensureAch(env: Env) {
+  if (achReady) return;
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS achievements (user_id TEXT NOT NULL, ach_id TEXT NOT NULL, at INTEGER NOT NULL, source TEXT NOT NULL, career TEXT, PRIMARY KEY (user_id, ach_id))').run();
+  achReady = true;
+}
+/** Rules the server can check against its own records. Returns null when the server has no record for that achievement. */
+async function achServerCheck(env: Env, uid: string, id: string): Promise<boolean | null> {
+  const one = async <T>(sql: string, ...b: unknown[]) => (await env.DB.prepare(sql).bind(uid, ...b).first<T>());
+  const all = async <T>(sql: string, ...b: unknown[]) => ((await env.DB.prepare(sql).bind(uid, ...b).all<T>()).results || []);
+  try {
+    switch (id) {
+      case 'first_week': return ((await one<{ n: number }>('SELECT COUNT(*) n FROM weekly_reviews WHERE user_id = ?'))?.n ?? 0) >= 1;
+      case 'review90': case 'review97': return ((await one<{ m: number }>('SELECT MAX(score) m FROM weekly_reviews WHERE user_id = ?'))?.m ?? 0) >= (id === 'review90' ? 90 : 97);
+      case 'eotm': { const r = await all<{ career: string; company: string; score: number }>('SELECT career, company, score FROM weekly_reviews WHERE user_id = ? ORDER BY career, company, week');
+        for (let i = 3; i < r.length; i++) { const w = r.slice(i - 3, i + 1); if (w.every(x => x.career === w[0].career && x.company === w[0].company) && w.reduce((a, x) => a + x.score, 0) / 4 >= 90) return true; } return false; }
+      case 'first_promo': return (await all<{ d: number }>('SELECT MAX(COALESCE(level,0)) - MIN(COALESCE(level,0)) d FROM weekly_reviews WHERE user_id = ? GROUP BY career, company')).some(x => x.d > 0);
+      case 'senior_pos': case 'dept_mgr': return ((await one<{ m: number }>('SELECT MAX(COALESCE(level,0)) m FROM weekly_reviews WHERE user_id = ?'))?.m ?? 0) >= (id === 'senior_pos' ? 5 : 7);
+      case 'top_pos': return (await all<{ career: string; m: number }>('SELECT career, MAX(COALESCE(level,0)) m FROM weekly_reviews WHERE user_id = ? GROUP BY career')).some(x => x.m > 0 && LEGACYV.titleFor(x.career, x.m) === LEGACYV.titleFor(x.career, 99));
+      case 'tasks10': case 'tasks50': case 'tasks250': return ((await one<{ n: number }>('SELECT COUNT(*) n FROM task_scores WHERE user_id = ? AND score >= 80'))?.n ?? 0) >= ({ tasks10: 10, tasks50: 50, tasks250: 250 } as any)[id];
+      case 'first_job': return ((await one<{ n: number }>('SELECT COUNT(*) n FROM employment_history WHERE user_id = ?'))?.n ?? 0) >= 1;
+      case 'year1': case 'year5': return ((await one<{ m: number }>('SELECT MAX(weeks) m FROM employment_history WHERE user_id = ?'))?.m ?? 0) >= (id === 'year1' ? 52 : 260);
+      case 'prestige': case 'bigleague': return (await all<{ company: string }>('SELECT DISTINCT company FROM employment_history WHERE user_id = ?')).some(x => ((LEGACYV.companyCard(x.company) || {}).tier || 0) >= (id === 'prestige' ? 4 : 5));
+      case 'triple': return ((await one<{ n: number }>('SELECT COUNT(DISTINCT career) n FROM employment_history WHERE user_id = ?'))?.n ?? 0) >= 3;
+      case 'clean_exit': return ((await one<{ n: number }>("SELECT COUNT(*) n FROM employment_history WHERE user_id = ? AND reference = 'Excellent'"))?.n ?? 0) >= 1;
+      default: return null;
+    }
+  } catch { return null; }
+}
+async function achList({ env, user }: Ctx) {
+  await ensureAch(env);
+  const r = await env.DB.prepare('SELECT ach_id id, at, source FROM achievements WHERE user_id = ? ORDER BY at').bind(user!.id).all();
+  return json({ ids: r.results || [] });
+}
+async function achClaim({ req, env, user }: Ctx) {
+  const b = await body<{ id: string; career?: string }>(req);
+  const id = String(b?.id || '');
+  if (!ACH_IDS.has(id)) return fail(400, 'Unknown achievement.');
+  if (limited('ach:' + user!.id, 30)) return fail(429, 'Too many requests.');
+  await ensureAch(env);
+  const have = await env.DB.prepare('SELECT source FROM achievements WHERE user_id = ? AND ach_id = ?').bind(user!.id, id).first<{ source: string }>();
+  if (have) return json({ ok: true, source: have.source, already: true });
+  const chk = await achServerCheck(env, user!.id, id);
+  if (chk === false) return json({ ok: false, reason: 'Not met in your verified record yet.' });
+  const source = chk === true ? 'server' : 'game';
+  await env.DB.prepare('INSERT OR IGNORE INTO achievements (user_id, ach_id, at, source, career) VALUES (?, ?, ?, ?, ?)').bind(user!.id, id, now(), source, CAREER_NAMES[String(b?.career)] ? String(b?.career) : null).run();
+  return json({ ok: true, source });
+}
+
 /* ---------- router ---------- */
 type Handler = (c: Ctx) => Promise<Response>;
 const routes: [string, RegExp, Handler, boolean][] = [
+  ['GET', /^\/api\/ach$/, achList, true],
+  ['POST', /^\/api\/ach\/claim$/, achClaim, true],
   ['POST', /^\/api\/auth\/register$/, register, false],
   ['POST', /^\/api\/auth\/login$/, login, false],
   ['POST', /^\/api\/auth\/recover$/, recover, false],

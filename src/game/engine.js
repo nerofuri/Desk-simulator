@@ -3050,7 +3050,7 @@ function growthHTML(){S.ach=S.ach||[];S.goals=S.goals||[];const j=S.job;
  const ach=ACH.map(a=>{const got=S.ach.find(x=>x.id===a[0]);return`<div class="ach ${got?'got':''}"><span>${got?'🏆':'🔒'}</span><div><b>${esc(a[1])}</b><small>${esc(a[2])}${got?' · week '+got.w:''}</small></div></div>`}).join('');
  const goals=S.goals.map(g=>{const G=GOALS.find(x=>x[0]===g.id);const[v,t]=G[2]();const p=clamp(Math.round(v/t*100),0,100);return`<div style="margin-top:10px"><div class="kv tight"><b class="small">${esc(G[1])}</b><span class="small ${g.done?'ok':''}">${g.done?'Reached week '+g.done:p+'%'}</span></div><div class="bar"><i style="width:${g.done?100:p}%"></i></div></div>`}).join('');
  const certs=(ROLES[S.career].certs||[]).map(c=>`<div class="kv"><span class="small"><b>${esc(c)}</b><br><span class="muted">Unlocks: ${(CERTUNLOCK[c]||[]).filter(x=>TT[x]).map(x=>TT[x].title||META[x]&&META[x][1]||x).map(x=>String(x).split(':')[0]).join(', ')||'more advanced work'}</span></span>${(S.profile.certs||[]).includes(c)?'<span class="chip good">Certified</span>':'<button class="btn sm ghost" data-act="exam" data-role="'+S.career+'" data-cert="'+esc(c)+'">Sit exam</button>'}</div>`).join('');
- return `<div class="hubgrid"><div class="stack"><div class="card"><div class="chead"><h3>Achievements</h3><span class="chip">${S.ach.length} of ${ACH.length}</span></div><div class="achgrid">${ach}</div></div></div>
+ return `<div class="hubgrid"><div class="stack"><div class="card"><div class="row between"><div><h3 style="margin:0">Achievements</h3><p class="small muted" style="margin:2px 0 0">${S.ach.length} unlocked. See all of them, with progress and rewards, in the Achievement Centre.</p></div><button class="btn sm" data-gtab="ach">Open Achievement Centre</button></div></div></div>
  <div class="stack"><div class="card"><div class="chead"><h3>Personal goals</h3><span class="small muted">Up to 3</span></div>${goals||'<p class="small muted">Choose what you are working towards. Progress updates as you play.</p>'}${S.goals.length<3?`<div class="row" style="margin-top:12px;gap:6px;flex-wrap:wrap">${GOALS.filter(g=>!S.goals.some(x=>x.id===g[0])).map(g=>`<button class="btn ghost sm" data-goal="${g[0]}">+ ${esc(g[1])}</button>`).join('')}</div>`:''}</div>
  ${j?`<div class="card"><h3>Your responsibilities</h3><p class="small muted" style="margin:4px 0 8px">${esc(titleOf(j.role,j.level))}. Each promotion adds duties.</p>${CORP.perksFor(j.level).map(p=>`<div class="kv tight"><span class="small">✓ ${esc(p)}</span></div>`).join('')||'<p class="small muted">Core duties for your role.</p>'}${PERKS[j.level+1]?`<p class="small muted" style="margin-top:8px">Next level adds: ${esc(PERKS[j.level+1].join('; '))}.</p>`:''}</div>`:''}
  <div class="card"><h3>Certifications</h3><p class="small muted" style="margin:4px 0 6px">Each certification unlocks new kinds of work and strengthens your CV.</p>${certs}</div>${j?objCardHTML():''}</div></div>`}
@@ -4662,6 +4662,180 @@ document.addEventListener('input',e=>{if(e.target&&e.target.id==='osedtxt'&&S.sh
  document.addEventListener('mousemove',e=>{if(!drag)return;drag.w.x=Math.max(0,Math.min(900,drag.x+e.clientX-drag.sx));drag.w.y=Math.max(0,Math.min(560,drag.y+e.clientY-drag.sy));drag.el.style.left=drag.w.x+'px';drag.el.style.top=drag.w.y+'px'});
  document.addEventListener('mouseup',()=>{if(drag){drag=null;persist()}})}
 window.__OS={osRun,osEnv,osWinOpen,OS,osTask,OSAPPS,osRunScript};
+/* =====================================================================
+   ACHIEVEMENT CENTRE (stage 5)
+   Categories, rarity, progress, hidden achievements and cosmetic rewards.
+   Unlocks happen only from real game events; anything the server keeps
+   records for (reviews, verified tasks, jobs) is re-checked by the server
+   before it counts, and each achievement is stored once on the server.
+   ===================================================================== */
+const RAR={common:['Common','#6b7280'],uncommon:['Uncommon','#15803d'],rare:['Rare','#2563eb'],epic:['Epic','#7c3aed'],legendary:['Legendary','#b45309']};
+const ACAT={career:'Career',perf:'Performance',skill:'Skills',recruit:'Recruitment',company:'Company',scenario:'Scenarios',hidden:'Hidden'};
+const ST=()=>{S.stats=S.stats||{tasks:0,good:0,streak:0,best:0,shifts:0,ivPass:0,typeN:{},typeAvg:{},hard:0,hid:{}};return S.stats};
+const maxLvl=r=>(ROLES[r]&&ROLES[r].titles.length-1)||9;
+const jl=()=>S.job?S.job.level:0;
+/* [id, category, rarity, title, description, progress()->[now,goal], reward, server-checked, hidden] */
+const ACHX=[
+ ['first_shift','career','common','First day done','Finish your first shift.',()=>[ST().shifts,1],{badge:'🌅'}],
+ ['first_week','career','common','First week complete','Receive your first weekly performance review.',()=>[ST().shifts,1],{badge:'📅'},1],
+ ['first_promo','career','uncommon','First promotion','Earn a promotion.',()=>[jl()>0?1:0,1],{title:'Rising Star'},1],
+ ['senior_pos','career','rare','Senior position','Reach a senior position (level 5).',()=>[jl(),5],{theme:'Ocean'},1],
+ ['dept_mgr','career','epic','Department manager','Reach management level (level 7).',()=>[jl(),7],{decor:'Corner office plant',title:'Department Head'},1],
+ ['top_pos','career','legendary','Top of the ladder','Reach the highest position in a career.',()=>[jl(),S.job?maxLvl(S.job.role):9],{theme:'Gold',title:'Executive'},1],
+ ['year1','career','rare','One year of service','52 weeks with one employer.',()=>[S.job?S.job.weeks:0,52],{decor:'Long-service plaque'},1],
+ ['year5','career','legendary','Five years of service','260 weeks with one employer.',()=>[S.job?S.job.weeks:0,260],{decor:'Gold watch'},1],
+ ['tasks10','perf','common','Getting it done','Complete 10 tasks with 80% or more.',()=>[ST().good,10],{badge:'✅'},1],
+ ['tasks50','perf','uncommon','Reliable','Complete 50 tasks with 80% or more.',()=>[ST().good,50],{badge:'🎯'},1],
+ ['tasks250','perf','epic','Workhorse','Complete 250 tasks with 80% or more.',()=>[ST().good,250],{title:'Workhorse',theme:'Midnight'},1],
+ ['no_miss','perf','rare','Never late','Finish 20 tasks in a row without missing a deadline.',()=>[ST().best,20],{badge:'⏱️'}],
+ ['review90','perf','uncommon','Outstanding feedback','Score 90% or more in a weekly review.',()=>[ST().bestReview||0,90],{badge:'💬'},1],
+ ['review97','perf','rare','Outstanding performance review','Score 97% or more in a weekly review.',()=>[ST().bestReview||0,97],{decor:'Framed review'},1],
+ ['eotm','perf','epic','Employee of the month','A four-week average of 90% or more.',()=>[ST().best4||0,90],{title:'Employee of the Month',decor:'Trophy shelf'},1],
+ ['cs_star','perf','rare','Outstanding customer service','Score 95%+ in a Customer Support week.',()=>[0,1],{title:'Customer Champion'}],
+ ['it_solver','perf','rare','Technical problem solver','Complete 25 IT tasks at 90% or better.',()=>[0,1],{title:'Problem Solver'}],
+ ['va_excellence','perf','rare','Executive assistant excellence','Keep executive satisfaction at 90+.',()=>[0,1],{title:'Right Hand'}],
+ ['app_master','skill','rare','App master','Do 15 tasks of one kind averaging 85% or more.',()=>{const n=ST().typeN,a=ST().typeAvg;return[Math.max(0,...Object.keys(n).filter(k=>a[k]>=85).map(k=>n[k])),15]},{badge:'🛠️'}],
+ ['academy_all','skill','uncommon','Top of the class','Complete every academy lesson for a career.',()=>{const L=(LESSONSET[S.career]||[]);return[(S.lessons||[]).filter(x=>L.some(l=>l.id===x)).length,L.length||5]},{decor:'Bookshelf'}],
+ ['certified','skill','rare','Certified professional','Earn a professional certificate.',()=>[(S.profile&&S.profile.certs||[]).length,1],{decor:'Framed certificate'}],
+ ['hard_assess','skill','epic','Aced the hard one','Score 85%+ on a practical assessment at a tier 4 or 5 company.',()=>[ST().hard,1],{badge:'🧠'}],
+ ['os_adv','skill','epic','Incident responder','Resolve a suspicious sign-in on CORP OS with 90% or more.',()=>[ST().hid.os_login||0,1],{theme:'Midnight'}],
+ ['first_interview','recruit','common','Through the door','Pass your first interview stage.',()=>[ST().ivPass,1],{badge:'🚪'}],
+ ['first_job','recruit','common','First job','Sign your first employment contract.',()=>[S.job||S.history&&S.history.length?1:0,1],{badge:'💼'},1],
+ ['prestige','recruit','rare','Prestigious hire','Get hired by a tier 4 or 5 company.',()=>[S.job?coById(S.job.co).tier:0,4],{decor:'Glass-walled office'},1],
+ ['bigleague','recruit','epic','The big league','Get hired by a global leader (tier 5).',()=>[S.job?coById(S.job.co).tier:0,5],{title:'Big Leaguer'},1],
+ ['multistage','recruit','rare','Marathon runner','Win an offer after a recruitment process of 5 or more stages.',()=>[ST().multi||0,1],{badge:'🏃'}],
+ ['onboarded','recruit','common','Settled in','Pass a company onboarding check.',()=>[S.job&&S.job.onb&&S.job.onb.passed?1:0,1],{badge:'🎟️'}],
+ ['project','company','uncommon','Project delivered','Complete a long-term project on time.',()=>[0,1],{decor:'Project wall'}],
+ ['contest','company','rare','Quality champion','Win an internal quality competition.',()=>[0,1],{title:'Quality Champion'}],
+ ['recognition','company','rare','Recognised','Receive a workplace recognition award.',()=>[(S.awards||[]).length,1],{decor:'Award shelf'}],
+ ['triple','company','rare','All-rounder','Work in three different careers.',()=>[new Set((S.history||[]).map(h=>h.role)).size,3],{title:'All-Rounder'},1],
+ ['mentor_team','company','rare','Team player','Reach Ally status with three colleagues.',()=>[S.job?CORP.team(S.job).filter(c=>c.rel>=80).length:0,3],{decor:'Team photo'}],
+ ['perfect_att','company','uncommon','Perfect attendance','Attend every meeting for four weeks in a row.',()=>[0,1],{badge:'🗓️'}],
+ ['acting','company','rare','Stepped up','Succeed as acting team lead.',()=>[0,1],{title:'Acting Lead'}],
+ ['bounce','company','rare','Bounced back','Complete a Performance Improvement Plan successfully.',()=>[0,1],{badge:'🔁'}],
+ ['honest','company','uncommon','Straight talker','Report a project problem honestly.',()=>[0,1],{badge:'🗣️'}],
+ ['clean_exit','company','rare','Left on good terms','Earn an Excellent reference.',()=>[0,1],{badge:'🤝'},1],
+ ['mission','scenario','uncommon','Mission complete','Complete a workplace storyline.',()=>[S.job?(CORP.world(S.job).storyHist||[]).length:0,1],{badge:'🧭'}],
+ ['story3','scenario','epic','Seasoned','Complete three workplace storylines.',()=>[S.job?(CORP.world(S.job).storyHist||[]).length:0,3],{theme:'Sunset'}],
+ ['incident','scenario','uncommon','Cleared the air','Resolve a workplace incident.',()=>[S.job?(S.job.incidents||[]).filter(i=>i.status!=='open').length:0,1],{badge:'🧯'}],
+ ['h_turnaround','hidden','epic','Turned it around','Win back a furious customer with a 95%+ resolution.',()=>[ST().hid.turn||0,1],{title:'Calm Under Fire'},0,1],
+ ['h_compat','hidden','rare','Read the release notes','Spot an unsupported-version failure on CORP OS.',()=>[ST().hid.compat||0,1],{badge:'📄'},0,1],
+ ['h_script','hidden','rare','Debugger','Fix the broken cleanup script in the Code Editor.',()=>[S.learn&&S.learn.osScript?1:0,1],{badge:'🐞'},0,1],
+ ['h_spray','hidden','rare','Not my account','Recognise a password-spraying attack without locking anyone out.',()=>[ST().hid.spray||0,1],{badge:'🛡️'},0,1],
+ ['h_discrepancy','hidden','epic','Found the gap','Score 95%+ on a data quality review.',()=>[ST().hid.dq||0,1],{title:'Sharp Eye'},0,1],
+ ['h_investigator','hidden','epic','Fair investigator','Score 95%+ on an employee-relations case.',()=>[ST().hid.er||0,1],{title:'Fair Investigator'},0,1]];
+const AX=id=>ACHX.find(a=>a[0]===id);
+
+/* ---------- unlocking ---------- */
+const achGot=id=>(S.ach||[]).some(a=>a.id===id);
+async function achUnlock(id){const a=AX(id);if(!a||achGot(id))return;S.achPending=S.achPending||{};if(S.achPending[id])return;S.achPending[id]=1;
+ let ok=true,src='local';
+ if(typeof window.__achClaim==='function'){try{const r=await window.__achClaim(id,S.career);ok=!!(r&&r.ok);src=r&&r.source||'server'}catch(e){ok=false}}
+ delete S.achPending[id];if(!ok||achGot(id))return;
+ S.ach=S.ach||[];S.ach.unshift({id,w:S.week,at:Date.now(),src});ST();S.achRecent=[id].concat(S.achRecent||[]).slice(0,10);persist();
+ const [_,cat,rar,title]=a;const quiet=S.shift&&ACT;toast(`🏆 ${RAR[rar][0]} achievement: ${title}`+(quiet?'':''))}
+/* keep the old calls working */
+CORP.achieve=id=>{achUnlock(id)};
+let achBusy=false;
+function achCheck(){if(achBusy||!S||!S.profile)return;achBusy=true;try{ACHX.forEach(a=>{if(achGot(a[0]))return;let p;try{p=a[5]()}catch(e){return}if(p&&p[1]>0&&p[0]>=p[1])achUnlock(a[0])})}finally{achBusy=false}}
+
+/* ---------- counting real events ---------- */
+{const _l=CORP.learn;CORP.learn=t=>{_l(t);try{if(!t||!t.done)return;const s=ST(),raw=t.done.raw??t.done.score;s.tasks++;if(raw>=80)s.good++;
+ if(t.done.breached)s.streak=0;else{s.streak++;s.best=Math.max(s.best,s.streak)}
+ s.typeN[t.type]=(s.typeN[t.type]||0)+1;s.typeAvg[t.type]=Math.round(((s.typeAvg[t.type]||0)*(s.typeN[t.type]-1)+raw)/s.typeN[t.type]);
+ const k=t.data&&t.data.os&&t.data.os.k;
+ if(t.type==='it_os_login'&&raw>=90)s.hid.os_login=1;if(t.type==='it_os_update'&&k==='compat'&&raw>=90)s.hid.compat=1;if(t.type==='it_os_login'&&k==='spray'&&raw>=90)s.hid.spray=1;
+ if(t.type==='cs_angry'&&raw>=95)s.hid.turn=1;if(t.type==='da_qa'&&raw>=95)s.hid.dq=1;if(t.type==='hr_er'&&raw>=95)s.hid.er=1;
+ achCheck()}catch(e){}}}
+{const _f=finishShift;finishShift=function(){const had=!!S.shift;const r=_f.apply(this,arguments);try{if(had){const s=ST();s.shifts++;const sc=(S.job&&S.job.scores)||[];if(sc.length){s.bestReview=Math.max(s.bestReview||0,sc[sc.length-1]);if(sc.length>=4)s.best4=Math.max(s.best4||0,Math.round(sc.slice(-4).reduce((x,y)=>x+y,0)/4))}achCheck()}}catch(e){}return r}}
+{const _s=RS.stageDone;RS.stageDone=(a,co,r,fa)=>{_s(a,co,r,fa);try{const P=RS.profile(co,a.role),k=a.rec.results[a.rec.results.length-1];if(k&&STAGE[k.k]&&STAGE[k.k][1]==='talk'&&r.score>=P.pass)ST().ivPass++;
+ if(a.stage==='offer'&&a.stages&&a.stages.length>=5)ST().multi=1;if(k&&k.k==='practical'&&r.score>=85&&co.tier>=4)ST().hard++;achCheck()}catch(e){}}}
+{const _a=acceptOffer;acceptOffer=function(){const r=_a.apply(this,arguments);try{achCheck()}catch(e){}return r}}
+/* server knows the official list after a new login */
+async function achSync(){if(typeof window.__achList!=='function')return;try{const r=await window.__achList();if(!r||!Array.isArray(r.ids))return;S.ach=S.ach||[];r.ids.forEach(x=>{if(!achGot(x.id)&&AX(x.id))S.ach.push({id:x.id,w:x.week||0,at:x.at,src:x.source})});persist()}catch(e){}}
+setTimeout(()=>{achSync().then(achCheck)},800);
+
+/* ---------- rewards (cosmetic only) ---------- */
+const THEMES={Default:['#2563eb','light-dark(#eaf1ff,#172a52)'],Ocean:['#0e7490','light-dark(#e0f5f9,#0c2f37)'],Midnight:['#4338ca','light-dark(#eceafe,#1e1b4b)'],Sunset:['#c2410c','light-dark(#fff0e6,#3b1a0b)'],Gold:['#a16207','light-dark(#fdf6e3,#33270a)']};
+const rewardsOf=()=>{const out={badges:[],titles:[],themes:['Default'],decor:[]};(S.ach||[]).forEach(g=>{const a=AX(g.id);if(!a)return;const r=a[6]||{};out.badges.push(r.badge||'🏆');if(r.title)out.titles.push(r.title);if(r.theme)out.themes.push(r.theme);if(r.decor)out.decor.push(r.decor)});return out};
+function applyAchTheme(){const c=(S.cosm&&S.cosm.theme)||'Default';const t=THEMES[c]||THEMES.Default;const R=rewardsOf();if(!R.themes.includes(c))return;document.documentElement.style.setProperty('--brand',t[0]);document.documentElement.style.setProperty('--brandbg',t[1])}
+setTimeout(applyAchTheme,300);
+
+/* ---------- the Achievement Centre ---------- */
+let ACHF='all';
+function achCentreHTML(){S.ach=S.ach||[];const R=rewardsOf(),got=S.ach.length,tot=ACHX.length;S.cosm=S.cosm||{};
+ const shown=ACHX.filter(a=>ACHF==='all'||(ACHF==='unlocked'?achGot(a[0]):ACHF==='locked'?!achGot(a[0]):a[1]===ACHF));
+ const card=a=>{const [id,cat,rar,t,d,pf,rw,srv,hid]=a;const g=S.ach.find(x=>x.id===id);let p=[0,1];try{p=pf()}catch(e){}const pct=Math.min(100,Math.round((p[0]||0)/(p[1]||1)*100));const secret=hid&&!g;
+  return `<div class="ach ${g?'got':''}" style="border-left:4px solid ${RAR[rar][1]};align-items:flex-start"><span>${g?(rw.badge||'🏆'):secret?'❔':'🔒'}</span><div style="flex:1"><b>${secret?'Hidden achievement':esc(t)}</b> <small style="color:${RAR[rar][1]};font-weight:600">${RAR[rar][0]}</small>
+   <small>${secret?'Discovered through unusual but real play.':esc(d)}</small>${!g&&!secret&&p[1]>1?`<div class="bar" style="margin-top:4px"><i style="width:${pct}%"></i></div><small>${Math.min(p[0],p[1])} / ${p[1]}</small>`:''}
+   ${g?`<small>Unlocked week ${g.w}${g.src==='server'?' · verified':''}${rw.title?` · Title: ${esc(rw.title)}`:''}${rw.theme?` · Theme: ${esc(rw.theme)}`:''}${rw.decor?` · Decoration: ${esc(rw.decor)}`:''}</small>`:!secret&&(rw.title||rw.theme||rw.decor)?`<small class="muted">Reward: ${esc(rw.title||rw.theme||rw.decor)}</small>`:''}</div></div>`};
+ const recent=(S.achRecent||[]).map(AX).filter(Boolean).slice(0,4);
+ return `<div class="card"><div class="chead"><h3>Achievement Centre</h3><span class="chip">${got} of ${tot} unlocked</span></div>
+ <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${[['all','All'],['unlocked','Unlocked'],['locked','Locked'],...Object.entries(ACAT)].map(([k,l])=>`<button class="btn sm ${ACHF===k?'':'ghost'}" data-achf="${k}">${l}</button>`).join('')}</div>
+ ${recent.length?`<p class="small" style="margin:4px 0">Recent: ${recent.map(a=>`<b>${esc(a[3])}</b>`).join(' · ')}</p>`:''}
+ <div class="achgrid">${shown.map(card).join('')}</div></div>
+ <div class="card"><h3>Your rewards</h3><p class="small muted">Cosmetic only: they never change pay, grades or promotions.</p>
+ <p class="small"><b>Badges:</b> ${R.badges.join(' ')||'None yet'}</p>
+ <p class="small"><b>Profile title:</b> <select id="achtitle"><option value="">None</option>${R.titles.map(t=>`<option ${S.cosm.title===t?'selected':''}>${esc(t)}</option>`).join('')}</select></p>
+ <p class="small"><b>Theme:</b> ${R.themes.map(t=>`<button class="btn sm ${((S.cosm.theme||'Default')===t)?'':'ghost'}" data-achtheme="${t}" style="border-color:${THEMES[t][0]}">${t}</button>`).join(' ')}</p>
+ <p class="small"><b>Office decorations:</b> ${R.decor.map(esc).join(' · ')||'None yet'}</p></div>`}
+{const _g=growthHTML;growthHTML=function(){const tab=S.gtab||'ach';return `<div class="row" style="gap:6px;margin-bottom:12px">${[['ach','Achievement Centre'],['port','Professional portfolio'],['growth','Career growth']].map(([k,l])=>`<button class="btn sm ${tab===k?'':'ghost'}" data-gtab="${k}">${l}</button>`).join('')}</div>`+(tab==='ach'?`<div class="stack">${achCentreHTML()}</div>`:tab==='port'&&typeof portfolioHTML==='function'?portfolioHTML():_g())}}
+PORTAL_TITLES.growth=['Growth & achievements','Achievements, portfolio and career goals.'];
+document.addEventListener('click',e=>{let b;if(b=e.target.closest('[data-gtab]')){S.gtab=b.dataset.gtab;renderHubBody();return}if(b=e.target.closest('[data-achf]')){ACHF=b.dataset.achf;renderHubBody();return}
+ if(b=e.target.closest('[data-achtheme]')){S.cosm=S.cosm||{};S.cosm.theme=b.dataset.achtheme;applyAchTheme();persist();renderHubBody();return}});
+document.addEventListener('change',e=>{if(e.target&&e.target.id==='achtitle'){S.cosm=S.cosm||{};S.cosm.title=e.target.value;persist()}});
+window.__ACH={ACHX,achCheck,achUnlock,achSync,rewardsOf,ST};
+/* =====================================================================
+   PORTFOLIO, PRACTICAL CERTIFICATES, WORKPLACE RECOGNITION (stage 6)
+   ===================================================================== */
+/* ---------- certificates need a practical assessment as well as the written exam ---------- */
+const certPracType=(cert,role)=>{const L=(CERTUNLOCK[cert]||[]).filter(x=>TT[x]&&!TT[x].ai&&TT[x].role===role);return L[0]||TYPES[role].filter(x=>TT[x]&&!TT[x].ai&&!TT[x].os)[0]};
+examRender=function(){const q=EX.qs[EX.i];if(!q){const right=EX.qs.filter((q,i)=>EX.ans[i]===q.a).length;const pass=right>=4;const cert=EX.cert,role=S.career;
+  if(pass){S.certPend=S.certPend||{};S.certPend[cert]={w:S.week,role,exam:right};persist()}
+  modal(`<h2>${pass?'Written exam passed':'Not passed'}</h2><p>${right} of 5 correct.${pass?` To earn "${esc(cert)}", complete the practical assessment: a real task graded against policy (80% or more).`:' You need 4 of 5. Take related courses and try again.'}</p><div class="row">${pass?`<button class="btn" data-act="certprac" data-cert="${esc(cert)}">Start the practical</button>`:''}<button class="btn ghost" data-act="closemodal">${pass?'Later':'Close'}</button></div>`);EX=null;if(VIEW==='hub')renderHubBody();return}
+ modal(`<div class="small muted">${esc(EX.cert)} exam · question ${EX.i+1} of 5 · then a practical assessment</div><h2 style="margin:14px 0;font-size:20px">${esc(q.q)}</h2><form id="ivf">${radios('q',q.o.map((o,j)=>({v:j,l:esc(o)})))}<p class="err" id="iverr"></p><button class="btn" type="button" data-act="examnext">Next</button></form>`)};
+function certPracStart(cert){const P=S.certPend&&S.certPend[cert];if(!P)return;const ty=certPracType(cert,P.role);if(!ty){toast('No practical available');return}soloStart('certprac',P.role,ty,ACADEMY,null,cert)}
+{const _rs=renderSolo;renderSolo=function(){_rs();if(SOLO&&SOLO.kind==='certprac'){const h=$('#solomain .small.muted');if(h)h.textContent='Certificate practical · '+SOLO.skill}}}
+{const _sd=soloDone;soloDone=async function(res){if(!SOLO||SOLO.kind!=='certprac')return _sd(res);const cert=SOLO.skill,ok=res.score>=80,P=S.certPend&&S.certPend[cert];
+ if(ok&&P&&!S.profile.certs.includes(cert)){S.profile.certs.push(cert);S.certRec=S.certRec||[];S.certRec.push({cert,id:'CERT-'+String(hashStr(cert+S.profile.name+S.week)).slice(0,8),w:S.week,exam:P.exam,prac:res.score,role:P.role});delete S.certPend[cert];persist();CORP.achieve('certified')}
+ const out=$('#assessout');if(out)out.innerHTML=`<div class="result ${ok?'good':'warn'}"><b>${ok?`Certified: "${esc(cert)}"`:`Practical: ${res.score}%. You need 80%.`}</b><p class="small" style="margin:4px 0 0">${ok?'The certificate is on your CV and in your portfolio, and unlocks more advanced work.':'Your written exam pass is kept. Review the feedback and try the practical again.'}</p></div><div class="row" style="margin-top:10px">${ok?'':`<button class="btn" data-act="certprac" data-cert="${esc(cert)}">Try the practical again</button>`}<button class="btn ghost" data-act="closemodal">Close</button></div>`}}
+/* pending practicals show in the Practice Centre */
+{const _p=practiceHTML;practiceHTML=function(){const pend=Object.entries(S.certPend||{}).filter(([c,v])=>v.role===S.career);return(pend.length?`<div class="card"><b>Certificate practicals waiting</b>${pend.map(([c])=>`<div class="row between" style="margin-top:6px"><span class="small">${esc(c)}: written exam passed</span><button class="btn sm" data-act="certprac" data-cert="${esc(c)}">Start practical</button></div>`).join('')}</div><div style="height:12px"></div>`:'')+_p()}}
+
+/* ---------- workplace recognition, from real weekly reviews ---------- */
+const AWARDS={eotm:'Employee of the Month',outstanding:'Outstanding Performance Award',newbie:'Best New Employee',cust:'Customer Excellence Award',tech:'Technical Excellence Award',innov:'Innovation Award',lead:'Leadership Recognition'};
+CORP.awardCheck=()=>{const j=S.job;if(!j||!j.scores||!j.scores.length)return;S.awards=S.awards||[];const sc=j.scores,last=sc[sc.length-1],a4=sc.length>=4?Math.round(sc.slice(-4).reduce((x,y)=>x+y,0)/4):0,co=coById(j.co);
+ const month=Math.floor(S.week/4),give=(id,why)=>{if(S.awards.some(x=>x.id===id&&x.co===j.co&&(id==='newbie'||x.m===month)))return;S.awards.push({id,t:AWARDS[id],why,w:S.week,m:month,co:j.co,coName:co.name});toast(`🏅 ${AWARDS[id]} at ${co.name}`);CORP.achieve('recognition')};
+ if(sc.length>=4&&a4>=90&&S.week%4===0)give('eotm',`Four-week average of ${a4}%.`);
+ if(last>=96)give('outstanding',`Weekly review of ${last}%.`);
+ if(j.weeks<=6&&sc.length>=4&&a4>=85)give('newbie',`Averaged ${a4}% in the first ${sc.length} weeks.`);
+ if(j.role==='cs'&&sc.length>=4&&a4>=88)give('cust',`Four-week average of ${a4}% in customer care.`);
+ if(['it','da','ai'].includes(j.role)&&sc.length>=4&&a4>=88)give('tech',`Four-week average of ${a4}% in technical work.`);
+ const W=CORP.world(j);if((W.projHist||[]).length&&last>=85&&!S.awards.some(x=>x.id==='innov'&&x.co===j.co))give('innov','Delivered a project with strong results.');
+ if(j.level>=4&&sc.length>=4&&a4>=85)give('lead',`Leading at level ${j.level} with a ${a4}% average.`);persist()};
+{const _f=finishShift;finishShift=function(){const had=!!S.shift;const r=_f.apply(this,arguments);try{if(had)CORP.awardCheck()}catch(e){}return r}}
+/* remember standout work for the portfolio */
+{const _l=CORP.learn;CORP.learn=t=>{_l(t);try{const raw=t.done&&(t.done.raw??t.done.score);if(raw>=95&&S.job){S.highlights=S.highlights||[];S.highlights.unshift({t:t.title,type:t.type,s:raw,w:S.week,co:S.job.co});if(S.highlights.length>40)S.highlights.length=40}}catch(e){}}}
+
+/* ---------- professional portfolio ---------- */
+function portfolioHTML(){const p=S.profile,R=rewardsOf(),H=(S.history||[]),title=S.cosm&&S.cosm.title;
+ const certs=(p.certs||[]).map(c=>{const r=(S.certRec||[]).find(x=>x.cert===c);return `<div class="kv"><span class="small"><b>${esc(c)}</b>${r?`<br><span class="muted">${r.id} · week ${r.w} · exam ${r.exam}/5 · practical ${r.prac}%</span>`:'<br><span class="muted">On your CV</span>'}</span><span class="chip good">Certified</span></div>`}).join('')||'<p class="small muted">No certificates yet. Sit an exam in the Training centre.</p>';
+ const ach=(S.ach||[]).map(g=>{const a=AX(g.id);return a?`<span class="chip" style="border-color:${RAR[a[2]][1]};margin:2px" title="${esc(a[4])}">${(a[6]||{}).badge||'🏆'} ${esc(a[3])}</span>`:''}).join('');
+ const lessons=Object.entries(LESSONSET).map(([r,L])=>[r,L.filter(l=>(S.lessons||[]).includes(l.id)).length,L.length]).filter(x=>x[1]);
+ const tl=[...H.map(h=>({w:h.start,x:`Joined ${coById(h.co).name} as ${h.title}`})),...(S.awards||[]).map(a=>({w:a.w,x:`${a.t} at ${a.coName}`})),...(S.certRec||[]).map(c=>({w:c.w,x:`Certified: ${c.cert}`})),...(S.ach||[]).filter(g=>{const a=AX(g.id);return a&&['rare','epic','legendary'].includes(a[2])}).map(g=>({w:g.w,x:`Achievement: ${AX(g.id)[3]}`}))].sort((a,b)=>b.w-a.w).slice(0,14);
+ const best=Math.max(0,...H.map(h=>h.avg||0));
+ return `<div class="hubgrid"><div class="stack">
+ <div class="card"><div class="row between"><div><h2 style="margin:0">${esc(p.name)}</h2><div class="muted">${title?`<b>${esc(title)}</b> · `:''}${S.job?esc(titleOf(S.job.role,S.job.level))+' at '+esc(coById(S.job.co).name):'Between roles'}</div></div><div class="big" style="font-size:28px">${R.badges.slice(0,6).join('')}</div></div>
+  <div class="row" style="gap:18px;margin-top:10px;flex-wrap:wrap"><div><b>${H.length}</b><div class="small muted">roles held</div></div><div><b>${new Set(H.map(h=>h.co)).size}</b><div class="small muted">employers</div></div><div><b>${(S.ach||[]).length}</b><div class="small muted">achievements</div></div><div><b>${(p.certs||[]).length}</b><div class="small muted">certificates</div></div><div><b>${(S.awards||[]).length}</b><div class="small muted">awards</div></div><div><b>${best?best+'%':'–'}</b><div class="small muted">best average</div></div></div></div>
+ <div class="card"><h3>Career timeline</h3>${tl.length?tl.map(e=>`<div class="kv"><span class="small">${esc(e.x)}</span><span class="small muted">week ${e.w}</span></div>`).join(''):'<p class="small muted">Your milestones appear here.</p>'}</div>
+ <div class="card"><h3>Standout work</h3>${(S.highlights||[]).slice(0,8).map(h=>`<div class="kv"><span class="small">${esc(h.t)} <span class="muted">· ${esc(coById(h.co).name)}</span></span><span class="chip good">${h.s}%</span></div>`).join('')||'<p class="small muted">Tasks scored 95% or more appear here.</p>'}</div></div>
+ <div class="stack"><div class="card"><h3>Certificates</h3>${certs}</div>
+ <div class="card"><h3>Recognition</h3>${(S.awards||[]).map(a=>`<div class="kv"><span class="small"><b>🏅 ${esc(a.t)}</b><br><span class="muted">${esc(a.coName)} · ${esc(a.why)}</span></span><span class="small muted">week ${a.w}</span></div>`).join('')||'<p class="small muted">Awards come from real weekly reviews: Employee of the Month, Outstanding Performance, Best New Employee and more.</p>'}</div>
+ <div class="card"><h3>Training</h3>${lessons.map(([r,d,n])=>`<div class="kv"><span class="small">${esc(ROLES[r].name)} academy</span><span class="small">${d} / ${n} lessons</span></div>`).join('')||'<p class="small muted">No lessons yet.</p>'}${(p.skills||[]).length?`<p class="small" style="margin-top:6px"><b>Skills:</b> ${p.skills.map(esc).join(', ')}</p>`:''}</div>
+ <div class="card"><h3>Achievements</h3><div>${ach||'<span class="small muted">None yet.</span>'}</div></div>
+ <div class="card"><h3>Employment</h3>${H.map(h=>`<div class="kv"><span class="small">${esc(h.title)} · ${esc(coById(h.co).name)}</span><span class="small muted">${h.weeks} wks · ${h.avg||'–'}%</span></div>`).join('')||'<p class="small muted">No employment yet.</p>'}</div></div></div>`}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act=certprac]');if(b)certPracStart(b.dataset.cert)});
+window.__P40={certPracStart,certPracType,portfolioHTML,AWARDS};
 
 /* ---------- shell helpers ---------- */
 let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;

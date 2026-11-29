@@ -1,5 +1,13 @@
 # Development log
 
+## 2026-11-29: Company recruitment, CORP OS, achievements, portfolio
+
+- Company-specific recruitment: profiles for all 29 employers (products, customers, challenge, compliance, key metric, internal tool, approvals, documentation, escalation). Each interview includes a question about that company (templates rotated, never repeated once used); a persistent question history with word fingerprints catches reworded repeats and rotates the least-used questions back first. Recruiter personality and question mix follow the company culture; panels have named members who ask about their own area; case studies follow the industry; a job details page shows duties, salary, software, culture and the company's recruitment plan. The AI can write a fresh company question when the bank is exhausted (validated rubric and model answer on the server).
+- Company onboarding: each employer's procedures and a 5-question knowledge check built from its own policies (wrong options come from other companies). 4 of 5 to pass, with retries and explanations.
+- CORP OS (IT): a sandboxed workstation app with windows, taskbar and Start menu; Command Prompt (ping, ipconfig, tracert, nslookup, netstat, systeminfo, whoami, hostname, tasklist, getmac, sc, dir, type, help, cls; anything else refused), Network Monitor, Log Viewer, Software and Device Managers, System Monitor, File Explorer with runbooks, Code Editor with a debugging exercise, Browser (internal pages only), Settings and KB. Tools unlock with level. Three new assignments (network outage, failed update, suspicious sign-in; 9 variants) are graded on diagnosis, approved fix, recorded evidence and notes.
+- Achievement Centre: 48 achievements in 7 categories with rarity, progress, hidden ones and cosmetic rewards (badges, titles, themes, decorations). Unlocks are stored once on the server (new achievements table); those the server has records for (reviews, verified tasks, employment) are checked against them first.
+- Certificates now need a practical (80%+) after the written exam; workplace awards come from weekly reviews; a professional portfolio shows the timeline, standout work, certificates, awards, training and employment.
+
 ## 2026-11-29: Recruitment, assessment and job readiness
 
 - Interview bank grows from 36 to 124 questions (6 careers × 10 categories × 5 seniority bands: entry, junior, mid, senior, management), each with a rubric, follow-up prompts, a model answer and why it works.
