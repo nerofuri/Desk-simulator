@@ -15,6 +15,7 @@ interface Env {
   CVS: R2Bucket;
   AI?: Ai;
   AI_MODEL?: string;
+  AI_BACKUP_MODEL?: string;
   AI_ORDER?: string;
   ADMIN_EMAILS?: string;
   GROQ_API_KEY?: string;
@@ -326,14 +327,31 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
     // Cloudflare Workers AI: runs next to the game, no outside key. Free up to 10,000 neurons a day.
     workers: async () => {
       if (!env.AI) throw new Error("Workers AI is not connected (the AI binding is missing in Cloudflare)");
-      const out: any = await Promise.race([
-        env.AI.run(cfModel as any, { messages, max_tokens } as any),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 15s')), 15_000)),
+      const pick = (out: any) => {
+        const c = out?.choices?.[0]?.message?.content;
+        const txt = Array.isArray(c) ? c.map((p: any) => p?.text || '').join('') : c;
+        // strip any thinking the model printed inline
+        return String(out?.response ?? txt ?? out?.result?.response ?? '').replace(/<think(ing)?>[\s\S]*?<\/think(ing)?>/gi, '').trim();
+      };
+      const call = (model: string, extra: Record<string, unknown>) => Promise.race([
+        env.AI.run(model as any, { messages, ...extra } as any),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 20s')), 20_000)),
       ]);
-      // older models reply as { response }, newer ones in the OpenAI shape
-      const t = String(out?.response ?? out?.choices?.[0]?.message?.content ?? out?.result?.response ?? '').trim();
-      if (!t) throw new Error('returned an empty reply');
-      return { text: t, provider: 'Cloudflare Workers AI · ' + cfModel.replace('@cf/', '') };
+      const tries: [string, Record<string, unknown>][] = [
+        // Gemma 4 "thinks" before answering and that eats the token budget: switch thinking off and allow more room
+        [cfModel, { max_completion_tokens: Math.max(max_tokens * 4, 600), chat_template_kwargs: { enable_thinking: false }, temperature: 0.8 }],
+        // backup Cloudflare model (no thinking), used if Gemma errors or replies empty
+        [env.AI_BACKUP_MODEL || '@cf/meta/llama-3.1-8b-instruct-fast', { max_tokens: Math.max(max_tokens, 256), temperature: 0.8 }],
+      ];
+      const why: string[] = [];
+      for (const [model, extra] of tries) {
+        try {
+          const t = pick(await call(model, extra));
+          if (t) return { text: t, provider: 'Cloudflare Workers AI · ' + model.replace('@cf/', '') };
+          why.push(model.replace('@cf/', '') + ' replied empty');
+        } catch (e) { why.push(model.replace('@cf/', '') + ': ' + String((e as Error).message || e).split('\n')[0].slice(0, 140)); }
+      }
+      throw new Error(why.join(' | '));
     },
     gemini: async () => {
       if (!env.GEMINI_API_KEY) return null;
