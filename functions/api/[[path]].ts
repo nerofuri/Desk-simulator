@@ -647,7 +647,7 @@ async function adminOverview({ env, user }: Ctx) {
   const failures = await env.DB.prepare('SELECT at, kind, career, provider, reason, text FROM ai_failures ORDER BY id DESC LIMIT 30').all();
   const errors = await env.DB.prepare("SELECT at, route, message FROM errors WHERE route LIKE '%ai%' OR route = 'tts' ORDER BY id DESC LIMIT 20").all();
   const players = await env.DB.prepare("SELECT COALESCE(SUM(calls),0) calls, COUNT(*) users FROM ai_usage WHERE day = ? AND user_id <> 'public-ping'").bind(day()).first();
-  return json({
+  return json({ evalCount: EVAL_TESTS.length,
     settings: { order: st.order || env.AI_ORDER || 'workers', cf_model: st.cf_model || env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it', gemini_model: st.gemini_model || env.GEMINI_MODEL || 'gemini-flash-latest', groq_model: st.groq_model || env.GROQ_MODEL || 'llama-3.3-70b-versatile', last_eval: st.last_eval ? JSON.parse(st.last_eval) : null },
     configured: { workers: !!env.AI, gemini: !!env.GEMINI_API_KEY, groq: !!env.GROQ_API_KEY },
     limits: { perUser: Number(env.AI_DAILY_LIMIT_PER_USER || 150), total: Number(env.AI_DAILY_LIMIT_TOTAL || 2000) }, players,

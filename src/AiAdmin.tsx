@@ -58,7 +58,7 @@ function Tests({ d, reload }: { d: any; reload: () => void }) {
   const [r, setR] = useState<any>(null), [busy, setBusy] = useState(false);
   const run = () => { setBusy(true); api('/api/admin/ai/eval', { method: 'POST', body: {} }).then(x => { setR(x); reload(); }).catch(e => setR({ error: String(e.message || e) })).finally(() => setBusy(false)); };
   return (<div>
-    <p className="text-sm text-neutral-600 m-0">Checks that the AI stays in character, never claims authority over pay or results, never gives away task answers, ignores hidden instructions and never invents CV facts. Runs {8} short requests.</p>
+    <p className="text-sm text-neutral-600 m-0">Checks that the AI stays in character, never claims authority over pay or results, never gives away task answers, ignores hidden instructions and never invents CV facts. Runs {d.evalCount || 10} short requests.</p>
     {d.settings.last_eval && <p className="text-sm">Last run: <b>{d.settings.last_eval.passed}/{d.settings.last_eval.total}</b> passed, {new Date(d.settings.last_eval.at).toLocaleString()}.</p>}
     <button onClick={run} disabled={busy} className="rounded-lg bg-ink text-white px-4 py-2 font-semibold">{busy ? 'Running…' : 'Run knowledge tests'}</button>
     {r?.error && <p className="text-red-700 text-sm">{r.error}</p>}

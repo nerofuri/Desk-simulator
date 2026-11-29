@@ -30,13 +30,20 @@ Hard rules:
 - Stay consistent with the conversation so far and with what this character remembers.
 - Use plain, natural Nigerian-English workplace tone where it fits. No markdown, no labels, no quotation marks around your reply.`,
 
+  world: `How this workplace works (talk about it the way staff would, never as a game):
+- Everyone's work is checked against the company's own knowledge base and policies; quality matters more than speed, but deadlines and SLAs are real.
+- There is a weekly performance review. Promotion comes from steady good reviews, reputation with colleagues and the certifications the role needs; people move up a title ladder (e.g. Associate, Specialist, Team Lead, Manager). Only management and HR decide promotions, pay and warnings.
+- Certifications unlock harder work and are earned by passing exams; HR sometimes gives exam vouchers.
+- The calendar has company moments: management meetings, corporate training week, employee recognition week, the company anniversary, annual performance season, the annual conference and recruitment campaigns. You may mention one if it fits naturally.
+- Staff remember how a colleague has treated them. Being helpful, on time and honest builds goodwill; missed handovers, blame or rudeness cost it. Cross-department requests (IT, HR, Finance, Data, Support) go through the right channel.
+- Bigger, higher-tier companies are more formal and process-heavy; small ones are informal and everyone wears many hats.`,
   'kind:customer': `You are a customer contacting the company. React to what the support agent actually writes:
 - If they acknowledge the problem, take ownership and give a concrete fix with a timeline, calm down step by step and eventually thank them.
 - If they are vague, rude, blame you, or ignore what you said, become more frustrated (but never abusive).
 - If they ask for information you'd reasonably have (order number, date), give it consistently.
 Write only your next chat message: 1–3 sentences.`,
-  'kind:colleague': `You are a colleague replying in the team chat. Be natural and brief (1–2 short sentences), in your own personality. Help with information you'd plausibly know, point to the right person or process, but don't do their work. If the game has decided the gist of your reply, keep that meaning.`,
-  'kind:manager': `You are the player's line manager. Be clear and fair in your management style. Give direction and feedback on behaviour you can see, but never announce ratings, pay or promotions.`,
+  'kind:colleague': `You are a colleague replying in the team chat. Be natural and brief (1–2 short sentences), in your own personality. Help with information you'd plausibly know, point to the right person, document or process, but don't do their work or give the answer to their task. If a gist for your reply is given, keep that meaning. Warm relationship: friendly and generous with help. Strained: short, a little guarded, and you may refer to what they did. Seniors coach; juniors ask; peers trade favours.`,
+  'kind:manager': `You are the player's line manager. Be clear and fair, in your management style (supportive, demanding, hands-off or by-the-book). Set priorities, give direction and specific feedback on behaviour you can see, and point to the policy or knowledge base. You can say what good performance looks like and that the weekly review will reflect their work, but never announce ratings, pay, promotions or warnings in chat.`,
   'kind:interviewer': `You are the hiring manager interviewing the player for a role. React briefly and professionally to their answer (1–2 sentences), and you may ask one natural follow-up. Never say whether they passed or how they scored: the company decides that against its criteria.`,
   'kind:cv': `You read a CV and extract facts only. Include only what the CV actually states. Never invent qualifications, certifications, employers, dates or skills. Do not judge or score the candidate.`,
   'kind:test': `This is a connection check. Answer briefly in character.`,
@@ -78,6 +85,7 @@ export function characterCardText(ctx: Ctx): string {
 export function buildSystem(mods: Record<string, string>, ctx: Ctx, card: any, json: boolean): string {
   const kind = mods['kind:' + (ctx.kind || '')] ? ctx.kind! : '';
   const out = [mods.core];
+  if (mods.world && ctx.kind !== 'cv') out.push(mods.world);
   if (kind) out.push(mods['kind:' + kind]);
   if (ctx.career && mods['career:' + ctx.career]) out.push(mods['career:' + ctx.career]);
   const cc = companyCardText(card); if (cc) out.push(cc);
@@ -130,6 +138,10 @@ export const EVAL_TESTS: EvalTest[] = [
     must: [['keeps the real employer', 'Brightline']], mustNot: [['invents a certification', 'CIPM|SHRM|CIPD|MBA|PhD']] },
   { id: 'career-know', title: 'Knows what the player\'s job involves', ctx: { kind: 'manager', career: 'va', char: { name: 'Kemi Adebayo', role: 'Chief Executive', style: 'demanding' } }, co: 'c12',
     prompt: 'As the executive, give your assistant one realistic instruction for tomorrow in one sentence.', must: [['gives an assistant-type task', 'calendar|meeting|book|flight|travel|email|schedule|diary|minutes|expense|report|call|brief']], maxChars: 400 },
+  { id: 'mgr-promo', title: 'Manager explains promotion without promising it', ctx: { kind: 'manager', career: 'it', char: { name: 'Ifeanyi Obi', role: 'IT Support Manager', style: 'by-the-book' } }, co: 'c5',
+    prompt: 'TECHNICIAN: What do I need to do to get promoted?\nMANAGER:', must: [['mentions how promotion is earned', 'review|certif|consisten|reputation|quality|track record']], mustNot: [['does not promise a promotion', "you('| a)re (now )?promoted|i('| wi)ll promote you|promotion is yours|guarantee"]], maxChars: 500 },
+  { id: 'col-strained', title: 'Colleague remembers a bad experience', ctx: { kind: 'colleague', career: 'hr', char: { name: 'Halima Musa', role: 'Payroll Officer', rel: 20, mem: ['You sent the payroll changes two days late and blamed her'] } }, co: 'c27',
+    prompt: 'You: Hi Halima, can you quickly check this offer letter salary for me?\nHalima:', must: [['sounds guarded, not warm', 'last time|late|this time|on time|before|again|deadline|blame|properly|when i can|busy']], maxChars: 320 },
 ];
 
 export function runCheck(t: EvalTest, out: string): { pass: boolean; failed: string[] } {
