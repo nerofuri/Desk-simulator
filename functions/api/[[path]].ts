@@ -14,6 +14,7 @@ interface Env {
   CVS: R2Bucket;
   AI?: Ai;
   AI_MODEL?: string;
+  AI_ORDER?: string;
   GROQ_API_KEY?: string;
   GROQ_MODEL?: string;
   GEMINI_API_KEY?: string;
@@ -278,24 +279,41 @@ async function openAICompat(url: string, key: string, model: string, messages: u
 async function runModel(env: Env, messages: unknown[], max_tokens: number): Promise<string> { return (await runModelInfo(env, messages, max_tokens)).text; }
 async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): Promise<{ text: string; provider: string; errors: string[] }> {
   const errors: string[] = [];
-  if (env.GEMINI_API_KEY) {
-    try { const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, env.GEMINI_MODEL || 'gemini-flash-latest', messages, Math.max(max_tokens * 4, 1024), { reasoning_effort: 'none' }); if (t) return { text: t, provider: 'Google Gemini · ' + (env.GEMINI_MODEL || 'gemini-flash-latest'), errors }; errors.push('Gemini: returned an empty reply'); }
-    catch (e) { errors.push('Gemini: ' + String((e as Error).message || e)); }
-  }
-  if (env.GROQ_API_KEY) {
-    try { const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, env.GROQ_MODEL || 'llama-3.3-70b-versatile', messages, max_tokens); if (t) return { text: t, provider: 'Groq · ' + (env.GROQ_MODEL || 'llama-3.3-70b-versatile'), errors }; }
-    catch (e) { errors.push('Groq: ' + String((e as Error).message || e)); }
-  }
-  if (env.AI) {
-    try {
-      const out = await Promise.race([
-        env.AI.run((env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct') as any, { messages, max_tokens } as any),
+  const cfModel = env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it';
+  const providers: Record<string, () => Promise<{ text: string; provider: string } | null>> = {
+    // Cloudflare Workers AI: runs next to the game, no outside key. Free up to 10,000 neurons a day.
+    workers: async () => {
+      if (!env.AI) return null;
+      const out: any = await Promise.race([
+        env.AI.run(cfModel as any, { messages, max_tokens } as any),
         new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 15s')), 15_000)),
-      ]) as { response?: string };
-      const t = String(out?.response ?? '').trim();
-      if (t) return { text: t, provider: 'Cloudflare Workers AI · ' + (env.AI_MODEL || '@cf/meta/llama-3.1-8b-instruct'), errors };
-      errors.push('Workers AI: returned an empty reply');
-    } catch (e) { errors.push('Workers AI: ' + String((e as Error).message || e).split('\n')[0]); }
+      ]);
+      // older models reply as { response }, newer ones in the OpenAI shape
+      const t = String(out?.response ?? out?.choices?.[0]?.message?.content ?? out?.result?.response ?? '').trim();
+      if (!t) throw new Error('returned an empty reply');
+      return { text: t, provider: 'Cloudflare Workers AI · ' + cfModel.replace('@cf/', '') };
+    },
+    gemini: async () => {
+      if (!env.GEMINI_API_KEY) return null;
+      const m = env.GEMINI_MODEL || 'gemini-flash-latest';
+      // Gemini Flash "thinks" first and that counts against max_tokens: switch it off and allow more room
+      const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, m, messages, Math.max(max_tokens * 4, 1024), { reasoning_effort: 'none' });
+      if (!t) throw new Error('returned an empty reply');
+      return { text: t, provider: 'Google Gemini · ' + m };
+    },
+    groq: async () => {
+      if (!env.GROQ_API_KEY) return null;
+      const m = env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+      const t = await openAICompat('https://api.groq.com/openai/v1/chat/completions', env.GROQ_API_KEY, m, messages, max_tokens);
+      if (!t) throw new Error('returned an empty reply');
+      return { text: t, provider: 'Groq · ' + m };
+    },
+  };
+  const names: Record<string, string> = { workers: 'Workers AI', gemini: 'Gemini', groq: 'Groq' };
+  const order = String(env.AI_ORDER || 'workers,gemini,groq').split(',').map(x => x.trim().toLowerCase()).filter(x => providers[x]);
+  for (const p of order) {
+    try { const r = await providers[p](); if (r) return { ...r, errors }; }
+    catch (e) { errors.push(names[p] + ': ' + String((e as Error).message || e).split('\n')[0]); }
   }
   throw new Error(errors.length ? errors.join(' · ') : 'No AI provider is configured.');
 }
@@ -509,7 +527,7 @@ async function aiPing({ env, req }: Ctx) {
   const used = await env.DB.prepare("SELECT calls FROM ai_usage WHERE user_id = 'public-ping' AND day = ?").bind(d).first<{ calls: number }>();
   if ((used?.calls ?? 0) >= 150) return fail(429, 'The public AI test has reached today\'s limit. Log in and use Settings → Test AI connection.');
   await env.DB.prepare("INSERT INTO ai_usage (user_id, day, calls) VALUES ('public-ping', ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1").bind(d).run();
-  const configured = { gemini: !!env.GEMINI_API_KEY, groq: !!env.GROQ_API_KEY, workersAI: !!env.AI };
+  const configured = { order: String(env.AI_ORDER || 'workers,gemini,groq'), workersAI: !!env.AI, gemini: !!env.GEMINI_API_KEY, groq: !!env.GROQ_API_KEY };
   const t0 = now();
   try {
     const r = await runModelInfo(env, [{ role: 'system', content: BASE_RULES }, { role: 'user', content: 'You are a customer of QuickBasket Stores whose order ORD-10421 is two days late. Write your first chat message to the support agent in one or two sentences, keeping the order number exactly.' }], 120);

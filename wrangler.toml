@@ -25,6 +25,8 @@ bucket_name = "corp-life-cvs"
 binding = "AI"
 
 [vars]
-AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+# Order the server tries AI providers in (comma-separated: workers, gemini, groq).
+AI_ORDER = "workers,gemini,groq"
 AI_DAILY_LIMIT_PER_USER = "150"
 AI_DAILY_LIMIT_TOTAL = "2000"

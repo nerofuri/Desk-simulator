@@ -111,3 +111,7 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 
 ## AI provider order
 - Gemini is tried first, then Groq, then Workers AI. Gemini's thinking step is switched off for these short replies (reasoning_effort "none", retried without it if rejected) and it gets a larger token allowance, because thinking tokens count against max_tokens and could leave the reply empty. An empty Gemini reply is reported in the AI connection test.
+
+## AI provider order (update)
+- Default order is now Workers AI → Gemini → Groq (wrangler.toml `AI_ORDER`, editable without code changes).
+- Workers AI model is now `@cf/google/gemma-4-26b-a4b-it` (free plan; ~3x cheaper per reply than llama-3.1-8b and much stronger). Both reply shapes ({response} and OpenAI-style choices) are handled.
