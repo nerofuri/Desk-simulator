@@ -1275,6 +1275,7 @@ TT.va_brief={role:'va',sla:120,label:'Board brief',
 TYPES.cs.push('cs_botfix');TYPES.it.push('it_newhire');TYPES.va.push('va_brief');
 Object.assign(META,{cs_botfix:['Mail, CRM, policy','A goodwill or refusal decision that follows the rule, and the bot error reported','Decision 70%, report 20%, correct policy 10%','Customers keep getting wrong answers from the bot'],it_newhire:['Service desk, access matrix','Exactly the access the role needs, nothing more','Access match 80%, no admin rights 20%','A new starter can’t work, or has dangerous access'],va_brief:['Mail, analytics pack','An accurate line for the board, checked with the analyst','Accuracy 80%, analyst copied 20%','The board sees a wrong figure']});
 
+const EXTRA_TITLES={ai:['AI Training Intern','Junior AI Trainer','AI Data Annotator','AI Response Evaluator','AI Quality Analyst','AI Training Specialist','Senior AI Training Specialist','AI Training Team Lead','AI Operations Manager','Head of AI Training Operations'],hr:['HR Intern','HR Assistant','HR Officer','HR Generalist','Senior HR Generalist','HR Business Partner','HR Manager','Head of People'],da:['Data Analyst Intern','Junior Data Analyst','Data Analyst','Senior Data Analyst','Lead Data Analyst','Analytics Manager','Head of Analytics']};
 ;const SEEDRNG=s=>{let a=hashStr(String(s))>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
 /* cs_cancel and cs_vip depend on the player's customer history (kept in the save), so the server can't rebuild them from a seed */
 const LEGACY=[...TYPES.cs,...TYPES.it,...TYPES.va].filter(x=>TT[x]&&!TT[x].ai&&!/_analysis$/.test(x)&&!['cs_cancel','cs_vip'].includes(x));
@@ -1286,7 +1287,9 @@ function verifyLegacy(type,seed,ctx,answers,st){if(!LEGACY.includes(type))return
  return{score:Math.max(0,Math.min(100,Math.round(r.score))),role:TT[type].role}}
 /* company card for the AI, built from the game's own data (never from the player) */
 function companyCard(id){const co=coById(String(id||''));if(!co)return null;return{name:co.name,ind:co.ind,city:co.city,tier:co.tier,size:co.size,culture:co.culture,hours:co.hours,mgr:co.mgr&&co.mgr.name,mgrStyle:co.mgr&&co.mgr.style,ceo:co.ceo,tag:co.tag||''}}
-return{verifyLegacy,LEGACY,companyCard};
+/* job title for a career and level, from the game's own title ladders */
+function titleFor(role,lvl){const T=(ROLES[role]&&ROLES[role].titles)||EXTRA_TITLES[role];if(!T)return'';return T[Math.max(0,Math.min(T.length-1,+lvl||0))]}
+return{verifyLegacy,LEGACY,companyCard,titleFor};
 
 })();
 

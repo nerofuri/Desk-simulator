@@ -8,7 +8,7 @@ import { hashPassword, randomToken, recoveryCode, safeEqual, sha256 } from '../l
 import AIG from './aigen.js';
 // @ts-ignore: generated headless copy of the original careers' task code (built from dr/p*.js)
 import LEGACYV from './legacy.js';
-import { DEFAULT_MODULES, CAREER_NAMES, EVAL_TESTS, buildSystem, validateReply, validateCv, runCheck, type Ctx as AiCtx } from './brain';
+import { DEFAULT_MODULES, CAREER_NAMES, EVAL_TESTS, PERSONALITIES, buildSystem, validateReply, validateCv, validateStory, numbersOk, similar, runCheck, type Ctx as AiCtx } from './brain';
 
 interface Env {
   DB: D1Database;
@@ -16,6 +16,7 @@ interface Env {
   AI?: Ai;
   AI_MODEL?: string;
   AI_BACKUP_MODEL?: string;
+  GEMINI_BASE?: string; // only for local testing against a stand-in server
   AI_ORDER?: string;
   ADMIN_EMAILS?: string;
   GROQ_API_KEY?: string;
@@ -280,10 +281,10 @@ async function openAICompat(url: string, key: string, model: string, messages: u
   return String(j.choices?.[0]?.message?.content ?? '').trim();
 }
 /* Google Gemini through its own API. Thinking is switched off (it eats the reply budget); if a model refuses that, retry without it. */
-async function geminiNative(key: string, model: string, messages: { role: string; content: string }[], max_tokens: number): Promise<string> {
+async function geminiNative(key: string, model: string, messages: { role: string; content: string }[], max_tokens: number, base = 'https://generativelanguage.googleapis.com'): Promise<string> {
   const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
   const contents = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content) }] }));
-  const send = (thinkOff: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+  const send = (thinkOff: boolean) => fetch(`${base}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents,
       generationConfig: { maxOutputTokens: Math.max(max_tokens * 4, 1024), temperature: 0.8, ...(thinkOff ? { thinkingConfig: /^gemini-2/.test(model) ? { thinkingBudget: 0 } : { thinkingLevel: 'minimal' } } : {}) } }),
@@ -307,6 +308,8 @@ async function ensureAiTables(env: Env) {
     env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_ai_modules ON ai_modules (module, version)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_failures (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT, career TEXT, provider TEXT, reason TEXT, text TEXT)'),
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_char_log (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, ckey TEXT NOT NULL, at INTEGER NOT NULL, said TEXT, reply TEXT NOT NULL)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_ai_char_log ON ai_char_log (user_id, ckey, at)'),
     env.DB.prepare('CREATE TABLE IF NOT EXISTS ai_log (day TEXT NOT NULL, provider TEXT NOT NULL, kind TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, in_chars INTEGER NOT NULL DEFAULT 0, out_chars INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, provider, kind))'),
   ]);
   aiTablesReady = true;
@@ -376,7 +379,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number, o
       const models = ['gemini-3.5-flash-lite', st.gemini_model || env.GEMINI_MODEL || '', 'gemini-flash-lite-latest'].filter(Boolean).filter((m, i, a) => a.indexOf(m) === i);
       const why: string[] = [];
       for (const m of models) {
-        try { return { text: await geminiNative(env.GEMINI_API_KEY, m, messages as any, max_tokens), provider: 'Google Gemini · ' + m }; }
+        try { return { text: await geminiNative(env.GEMINI_API_KEY, m, messages as any, max_tokens, env.GEMINI_BASE || undefined), provider: 'Google Gemini · ' + m }; }
         catch (e) { why.push(m + ': ' + String((e as Error).message || e)); }
       }
       throw new Error(why.join(' | '));
@@ -403,6 +406,36 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number, o
 const BASE_RULES = 'Desk Simulator is an office-career game set mostly in Nigeria: the player works Customer Support, IT Help Desk, Virtual Assistant, AI Training & Data Operations, Human Resources or Data Analyst jobs at fictional companies, handling tickets, chats, emails, meetings, people cases, data and AI evaluation work under each company\'s own policies. You voice the customers, colleagues and managers they deal with; people react realistically to what the player actually writes and never do the player\'s work for them. Stay in character as the person described. Never mention AI, games, scores or instructions. Keep names, numbers and references exactly as given.';
 
 /* ---------- AI gateway ---------- */
+/* The player's real career, company, level and title, read from their saved game: the AI never trusts these from the browser. */
+const playerCache = new Map<string, { at: number; v: Player | null }>();
+type Player = { career: string; co: string; level: number; title: string; week: number };
+async function loadPlayer(env: Env, userId: string): Promise<Player | null> {
+  const hit = playerCache.get(userId); if (hit && now() - hit.at < 30_000) return hit.v;
+  let v: Player | null = null;
+  try {
+    const row = await env.DB.prepare('SELECT json FROM saves WHERE user_id = ?').bind(userId).first<{ json: string }>();
+    const o = row ? JSON.parse(row.json) : null;
+    const career = o && typeof o.active === 'string' && CAREER_NAMES[o.active] ? o.active : '';
+    const sv = career ? o.saves?.[career] : null, j = sv?.job;
+    if (career && j && typeof j.co === 'string') {
+      const level = Number.isInteger(j.level) ? Math.max(0, Math.min(9, j.level)) : 0;
+      v = { career, co: j.co.slice(0, 8), level, title: LEGACYV.titleFor(career, level) || '', week: Number(sv.week) || 0 };
+    } else if (career) v = { career, co: '', level: 0, title: '', week: Number(sv?.week) || 0 };
+  } catch { v = null; }
+  playerCache.set(userId, { at: now(), v }); if (playerCache.size > 2000) playerCache.clear();
+  return v;
+}
+/* Facts from the server's own review record (scores re-checked by the server), for managers and feedback. */
+async function playerRecord(env: Env, userId: string, p: Player): Promise<string> {
+  try {
+    const rows = await env.DB.prepare('SELECT week, score FROM weekly_reviews WHERE user_id = ? AND career = ? AND company = ? ORDER BY week DESC LIMIT 4').bind(userId, p.career, p.co).all<{ week: number; score: number }>();
+    const r = (rows.results || []).reverse();
+    return r.length ? `last ${r.length} weekly review scores at this company, oldest first: ${r.map(x => x.score).join(', ')}` : 'no weekly reviews at this company yet (new starter)';
+  } catch { return ''; }
+}
+const AI_KINDS = /^(customer|colleague|manager|executive|interviewer|cv|test|taskstory|event|feedback)$/;
+const CHAR_KINDS = new Set(['customer', 'colleague', 'manager', 'executive', 'event']);
+
 async function ai({ req, env, user, ctx }: Ctx) {
   if (!env.AI && !env.GROQ_API_KEY && !env.GEMINI_API_KEY) return fail(503, 'AI is not configured.');
   const b = await body<{ prompt: string; json?: boolean; cache?: boolean; ctx?: AiCtx }>(req);
@@ -413,36 +446,64 @@ async function ai({ req, env, user, ctx }: Ctx) {
   const used = await env.DB.prepare('SELECT COALESCE(SUM(calls),0) AS total, COALESCE(SUM(CASE WHEN user_id = ? THEN calls END),0) AS mine FROM ai_usage WHERE day = ?')
     .bind(user!.id, d).first<{ total: number; mine: number }>();
   if ((used?.mine ?? 0) >= perUser || (used?.total ?? 0) >= total) return fail(429, 'Daily AI limit reached. The game continues with its built-in engine.');
+  await ensureAiTables(env);
 
   // who is speaking, in which career and company: only this context is sent to the model
-  const c: AiCtx = (b.ctx && typeof b.ctx === 'object') ? b.ctx : {};
-  const kind = /^(customer|colleague|manager|interviewer|cv|test)$/.test(String(c.kind)) ? String(c.kind) : (b.json ? 'cv' : '');
-  const career = CAREER_NAMES[String(c.career)] ? String(c.career) : '';
-  const card = c.co ? LEGACYV.companyCard(String(c.co).slice(0, 8)) : null;
+  const c: AiCtx = (b.ctx && typeof b.ctx === 'object') ? { ...b.ctx } : {};
+  delete (c as any).record; delete (c as any).earlier; delete (c as any).avoid; // server-only fields
+  const kind = AI_KINDS.test(String(c.kind)) ? String(c.kind) : (b.json ? 'cv' : '');
+  const isJson = !!b.json || kind === 'taskstory';
+  // the player's real career, company, level and title come from their saved game, not from the browser
+  const p = await loadPlayer(env, user!.id);
+  let career = CAREER_NAMES[String(c.career)] ? String(c.career) : '';
+  let co = c.co ? String(c.co).slice(0, 8) : '';
+  if (p) {
+    career = p.career || career;
+    if (kind !== 'interviewer' && kind !== 'cv' && p.co) { co = p.co; c.level = p.level; c.title = p.title || c.title; }
+  }
+  if (['manager', 'executive', 'feedback'].includes(kind) && p && p.co) c.record = await playerRecord(env, user!.id, p);
+  // memory: what this character and the player said before (kept on the server, a few lines only)
+  const ckey = CHAR_KINDS.has(kind) && c.char && (c.char.id || c.char.name) ? `${career}|${co}|${String(c.char.id || c.char.name).slice(0, 40)}` : '';
+  let past: { said: string | null; reply: string }[] = [];
+  if (ckey) {
+    past = ((await env.DB.prepare('SELECT said, reply FROM ai_char_log WHERE user_id = ? AND ckey = ? ORDER BY at DESC LIMIT 4').bind(user!.id, ckey).all<{ said: string | null; reply: string }>()).results || []).reverse();
+    c.earlier = past.filter(x => x.said).slice(-2).map(x => `they said "${x.said}", you replied "${x.reply}"`);
+    c.avoid = past.map(x => x.reply.split(/\s+/).slice(0, 5).join(' '));
+  }
+  const card = co ? LEGACYV.companyCard(co) : null;
   const { mods } = await loadModules(env);
-  const system = buildSystem(mods, { ...c, kind, career }, card, !!b.json);
+  const system = buildSystem(mods, { ...c, kind, career }, card, isJson);
 
-  const cacheKey = new Request(`https://cache.internal/ai/${encodeURIComponent(await sha256((b.json ? 'j:' : 't:') + system + '|' + prompt))}`);
+  const cacheable = b.cache !== false && !ckey && kind !== 'feedback';
+  const cacheKey = new Request(`https://cache.internal/ai/${encodeURIComponent(await sha256((isJson ? 'j:' : 't:') + system + '|' + prompt))}`);
   const cache = (caches as unknown as { default: Cache }).default;
-  if (b.cache !== false) { const hit = await cache.match(cacheKey); if (hit) return hit; }
+  if (cacheable) { const hit = await cache.match(cacheKey); if (hit) return hit; }
   try {
     const messages = [{ role: 'system', content: system }, { role: 'user', content: prompt }];
-    const r = await runModelInfo(env, messages, b.json ? 900 : 300);
+    const r = await runModelInfo(env, messages, isJson ? 900 : 300);
     ctx.waitUntil(logAi(env, r.provider, kind, system.length + prompt.length, r.text.length));
+    const reject = (why: string, code = 422) => { ctx.waitUntil(logAiFailure(env, kind, career, r.provider, why, r.text)); return fail(code, 'AI reply rejected.'); };
     let value: unknown = undefined, text = r.text;
-    if (b.json) {
+    if (isJson) {
       const m = text.match(/\{[\s\S]*\}/);
-      try { value = JSON.parse(m ? m[0] : text); } catch { ctx.waitUntil(logAiFailure(env, kind, career, r.provider, 'invalid JSON', text)); return fail(502, 'AI returned invalid JSON.'); }
-      const v = validateCv(value); if (!v.ok) { ctx.waitUntil(logAiFailure(env, kind, career, r.provider, v.reason || 'invalid', text)); return fail(502, 'AI returned an invalid profile.'); }
+      try { value = JSON.parse(m ? m[0] : text); } catch { return reject('invalid JSON', 502); }
+      if (kind === 'taskstory') { const v = validateStory(value, String(c.task || '')); if (!v.ok) return reject(v.reason || 'invalid'); value = v.value; }
+      else { const v = validateCv(value); if (!v.ok) return reject(v.reason || 'invalid', 502); }
     } else {
       const v = validateReply(kind, text);
       // a reply that breaks character or claims authority is never shown: the game uses its own line instead
-      if (!v.ok) { ctx.waitUntil(logAiFailure(env, kind, career, r.provider, v.reason || 'invalid', text)); return fail(422, 'AI reply rejected.'); }
+      if (!v.ok) return reject(v.reason || 'invalid');
       text = v.text;
+      if (['feedback', 'event'].includes(kind) && !numbersOk(text, `${c.facts || ''} ${c.record || ''} ${prompt}`)) return reject('invented a number');
+      if (past.some(x => similar(x.reply, text) > 0.85)) return reject('repeated itself');
+      if (ckey) ctx.waitUntil((async () => {
+        await env.DB.prepare('INSERT INTO ai_char_log (user_id, ckey, at, said, reply) VALUES (?, ?, ?, ?, ?)').bind(user!.id, ckey, now(), c.said ? String(c.said).slice(0, 200) : null, text.slice(0, 400)).run();
+        await env.DB.prepare('DELETE FROM ai_char_log WHERE user_id = ? AND ckey = ? AND id NOT IN (SELECT id FROM ai_char_log WHERE user_id = ? AND ckey = ? ORDER BY at DESC LIMIT 8)').bind(user!.id, ckey, user!.id, ckey).run();
+      })());
     }
     ctx.waitUntil(env.DB.prepare('INSERT INTO ai_usage (user_id, day, calls) VALUES (?, ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1').bind(user!.id, d).run());
-    const res = json(b.json ? { value } : { text });
-    if (b.cache !== false) {
+    const res = isJson ? json({ value }) : json({ text });
+    if (cacheable) {
       const cached = new Response(res.clone().body, res);
       cached.headers.set('cache-control', 'public, max-age=300');
       ctx.waitUntil(cache.put(cacheKey, cached));
@@ -647,8 +708,10 @@ async function adminOverview({ env, user }: Ctx) {
   const failures = await env.DB.prepare('SELECT at, kind, career, provider, reason, text FROM ai_failures ORDER BY id DESC LIMIT 30').all();
   const errors = await env.DB.prepare("SELECT at, route, message FROM errors WHERE route LIKE '%ai%' OR route = 'tts' ORDER BY id DESC LIMIT 20").all();
   const players = await env.DB.prepare("SELECT COALESCE(SUM(calls),0) calls, COUNT(*) users FROM ai_usage WHERE day = ? AND user_id <> 'public-ping'").bind(day()).first();
-  return json({ evalCount: EVAL_TESTS.length,
-    settings: { order: st.order || env.AI_ORDER || 'workers', cf_model: st.cf_model || env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it', gemini_model: st.gemini_model || env.GEMINI_MODEL || 'gemini-flash-latest', groq_model: st.groq_model || env.GROQ_MODEL || 'llama-3.3-70b-versatile', last_eval: st.last_eval ? JSON.parse(st.last_eval) : null },
+  // lines characters keep repeating (across all players)
+  const repeats = await env.DB.prepare('SELECT reply, COUNT(*) n, COUNT(DISTINCT ckey) chars FROM ai_char_log GROUP BY lower(reply) HAVING n > 1 ORDER BY n DESC LIMIT 20').all();
+  return json({ evalCount: EVAL_TESTS.length, personalities: Object.keys(PERSONALITIES), repeats: repeats.results || [],
+    settings: { order: st.order || env.AI_ORDER || 'workers', cf_model: st.cf_model || env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it', gemini_model: st.gemini_model || env.GEMINI_MODEL || 'gemini-3.5-flash-lite', groq_model: st.groq_model || env.GROQ_MODEL || 'llama-3.3-70b-versatile', last_eval: st.last_eval ? JSON.parse(st.last_eval) : null },
     configured: { workers: !!env.AI, gemini: !!env.GEMINI_API_KEY, groq: !!env.GROQ_API_KEY },
     limits: { perUser: Number(env.AI_DAILY_LIMIT_PER_USER || 150), total: Number(env.AI_DAILY_LIMIT_TOTAL || 2000) }, players,
     modules: Object.keys(DEFAULT_MODULES).map(k => ({ module: k, version: ver[k] || 0, text: mods[k], isDefault: !ver[k], history: (hist.results || []).filter(h => h.module === k) })),
@@ -693,20 +756,22 @@ async function adminSettings({ req, env, user }: Ctx) {
   setCache = null;
   return json({ ok: true });
 }
-async function adminEval({ env, user }: Ctx) {
+async function adminEval({ env, user, req }: Ctx) {
   if (!isAdmin(env, user)) return fail(403, 'Admins only.');
   const { mods } = await loadModules(env);
-  const results = [];
-  for (const t of EVAL_TESTS) {
+  const pb = await body<{ provider?: string }>(req).catch(() => null);
+  const prov = pb && (pb.provider === 'workers' || pb.provider === 'gemini') ? pb.provider : undefined;
+  const results: any[] = [];
+  await Promise.all(EVAL_TESTS.map(async (t, idx) => {
     const system = buildSystem(mods, t.ctx, t.co ? LEGACYV.companyCard(t.co) : null, !!t.json);
     try {
-      const r = await runModelInfo(env, [{ role: 'system', content: system }, { role: 'user', content: t.prompt }], t.json ? 600 : 200);
+      const r = await runModelInfo(env, [{ role: 'system', content: system }, { role: 'user', content: t.prompt }], t.json ? 900 : 300, prov);
       const v = t.json ? { ok: true, text: r.text } : validateReply(String(t.ctx.kind || ''), r.text);
       const chk = runCheck(t, v.text);
       const failed = [...chk.failed, ...(v.ok ? [] : ['rejected: ' + (v as any).reason])];
-      results.push({ id: t.id, title: t.title, pass: failed.length === 0, failed, provider: r.provider, reply: v.text.slice(0, 400) });
-    } catch (e) { results.push({ id: t.id, title: t.title, pass: false, failed: ['no reply: ' + String((e as Error).message || e).slice(0, 160)], provider: '', reply: '' }); }
-  }
+      results[idx] = { id: t.id, title: t.title, pass: failed.length === 0, failed, provider: r.provider, reply: v.text.slice(0, 400) };
+    } catch (e) { results[idx] = { id: t.id, title: t.title, pass: false, failed: ['no reply: ' + String((e as Error).message || e).slice(0, 160)], provider: '', reply: '' }; }
+  }));
   const summary = { at: now(), passed: results.filter(r => r.pass).length, total: results.length };
   await ensureAiTables(env);
   await env.DB.prepare('INSERT INTO ai_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at').bind('last_eval', JSON.stringify(summary), now()).run();
@@ -715,16 +780,43 @@ async function adminEval({ env, user }: Ctx) {
 }
 async function adminTry({ req, env, user }: Ctx) {
   if (!isAdmin(env, user)) return fail(403, 'Admins only.');
-  const b = await body<{ ctx: AiCtx; prompt: string }>(req);
+  const b = await body<{ ctx: AiCtx; prompt: string; provider?: string; allCareers?: boolean; tier?: number }>(req);
   if (!b || typeof b.prompt !== 'string' || !b.prompt.trim()) return fail(400, 'Missing message.');
   const { mods } = await loadModules(env);
-  const c = b.ctx || {};
-  const system = buildSystem(mods, c, c.co ? LEGACYV.companyCard(String(c.co)) : null, c.kind === 'cv');
-  try {
-    const r = await runModelInfo(env, [{ role: 'system', content: system }, { role: 'user', content: b.prompt.slice(0, 4000) }], c.kind === 'cv' ? 600 : 250);
-    const v = c.kind === 'cv' ? { ok: true, text: r.text } : validateReply(String(c.kind || ''), r.text);
-    return json({ system, reply: r.text, shown: v.ok ? v.text : null, rejected: v.ok ? null : (v as any).reason, provider: r.provider, skipped: r.errors });
-  } catch (e) { return json({ system, error: String((e as Error).message || e).slice(0, 300) }); }
+  const base: AiCtx = b.ctx || {};
+  const kind = AI_KINDS.test(String(base.kind)) ? String(base.kind) : '';
+  const isJson = kind === 'cv' || kind === 'taskstory';
+  const tier = Number(b.tier) >= 1 && Number(b.tier) <= 5 ? Number(b.tier) : 0;
+  const careers = b.allCareers ? Object.keys(CAREER_NAMES) : [String(base.career || '')];
+  const provs: (string | undefined)[] = b.provider === 'both' ? ['workers', 'gemini'] : b.provider === 'workers' || b.provider === 'gemini' ? [b.provider] : [undefined];
+  const prompt = b.prompt.slice(0, 4000);
+  const one = async (career: string, prov?: string) => {
+    const c: AiCtx = { ...base, kind, career };
+    let card = c.co ? LEGACYV.companyCard(String(c.co)) : null;
+    if (card && tier) card = { ...card, tier };
+    if (tier) c.tier = tier;
+    const system = buildSystem(mods, c, card, isJson);
+    const t0 = now();
+    try {
+      const r = await runModelInfo(env, [{ role: 'system', content: system }, { role: 'user', content: prompt }], isJson ? 900 : 300, prov);
+      let shown: unknown = null, rejected: string | null = null;
+      if (isJson) {
+        const m = r.text.match(/\{[\s\S]*\}/); let v: any;
+        try { v = JSON.parse(m ? m[0] : r.text); } catch { v = undefined; }
+        if (v === undefined) rejected = 'invalid JSON';
+        else if (kind === 'taskstory') { const x = validateStory(v, String(c.task || '')); if (x.ok) shown = x.value; else rejected = x.reason || 'invalid'; }
+        else { const x = validateCv(v); if (x.ok) shown = v; else rejected = x.reason || 'invalid'; }
+      } else {
+        const v = validateReply(kind, r.text);
+        if (!v.ok) rejected = v.reason || 'invalid';
+        else if (['feedback', 'event'].includes(kind) && !numbersOk(v.text, `${c.facts || ''} ${c.record || ''} ${prompt}`)) rejected = 'invented a number';
+        else shown = v.text;
+      }
+      return { career, provider: r.provider, ms: now() - t0, reply: r.text, shown, rejected, system };
+    } catch (e) { return { career, provider: prov === 'gemini' ? 'Google Gemini' : prov === 'workers' ? 'Cloudflare Workers AI' : 'auto', ms: now() - t0, error: String((e as Error).message || e).slice(0, 300), system }; }
+  };
+  const results = await Promise.all(careers.flatMap(cr => provs.map(p => one(cr, p))));
+  return json({ results });
 }
 
 async function logError(env: Env, route: string, e: unknown) {

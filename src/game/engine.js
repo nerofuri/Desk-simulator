@@ -3535,6 +3535,59 @@ LESSONSET.da.push(
  {id:'d_chartpick',t:'Choosing the right chart',b:'Trend over time → line. Compare categories → bar. Part of a whole, few parts → pie. Relationship between two numbers → scatter. Distribution → histogram.',ex:['Good: a line chart for 12 months of revenue.','Weak: a pie chart with 14 slices.'],q:[{q:'Ad spend vs sales for 40 campaigns?',o:['Scatter plot','Pie chart'],a:0},{q:'Delivery times for 2,000 orders?',o:['Histogram','Line chart'],a:0}]},
  {id:'d_qa',t:'Checking a dashboard',b:'Before a dashboard goes out, recompute each KPI from the source: totals, averages, rates and the top item. One wrong tile can destroy trust in the whole dashboard.',ex:['Good: recomputed average order value and caught a wrong denominator.','Weak: shipped it because "the code is the same as last month".'],q:[{q:'Average order value = …',o:['Revenue ÷ orders','Orders ÷ revenue'],a:0},{q:'A tile does not match the source. You…',o:['Fix it before release','Release and fix later'],a:0}]},
  {id:'d_unc',t:'Communicating uncertainty',b:'Say how sure you are and why: sample size, missing data, time period. Leaders can act on "probably, with this caveat", but not on false certainty.',ex:['Good: "B looks better, but with 400 visitors we need another week."','Weak: "B is definitely better" after one day.'],q:[{q:'Small sample, promising result. You say…',o:['Promising; keep testing','It is proven'],a:0},{q:'Why mention missing data?',o:['It may change the conclusion','It makes the report longer'],a:0}]});
+/* =====================================================================
+   CHARACTER & CAREER INTELLIGENCE (game side)
+   The game still decides everything that counts: tasks and their answer
+   keys, grades, relationships and reviews. The AI only gives people a
+   voice and the work some business context. Every AI line has a built-in
+   fallback, so the game plays the same with no AI at all.
+   ===================================================================== */
+
+/* Customer personalities: not every customer is angry. Same customer, same personality. */
+const CUST_TYPES=['friendly','friendly','professional','impatient','confused','price-conscious','loyal','uncertain','suspicious','demanding','frustrated','difficult'];
+CORP.custType=(persona,vip,name)=>{if(vip)return'vip';const p=String(persona||'').toLowerCase();
+ const kw=[['frustrat','frustrated'],['angry','frustrated'],['impatient','impatient'],['confus','confused'],['elderly','confused'],['busy','impatient'],['business owner','professional'],['corporate','corporate'],['manager','professional'],['student','price-conscious'],['loyal','loyal'],['long-time','loyal'],['suspicious','suspicious'],['worried','uncertain']];
+ for(const [k,v] of kw)if(p.includes(k))return v;return CUST_TYPES[hashStr(String(name||'x'))%CUST_TYPES.length]};
+
+/* Coworker-initiated messages: one career-specific heads-up per shift at most, from the right person.
+   The game decides the gist (so nothing new is promised or assigned); the AI only says it in that person's voice. */
+const PINGS={
+ cs:[['senior','Heads up: billing is running slow today, so refunds may take longer to show. Give customers the real timeline.'],['dept','I am doing QA spot checks this week. Please log the order number and the fix in every ticket.'],['peer','The VIP queue is busy today. Shout if you get stuck on one.'],['manager','Priority today is anything close to its SLA before new chats.'],['exec','We are watching complaint numbers closely this month. Every properly resolved case counts.']],
+ it:[['dept','A few people in my department say the VPN keeps dropping. You may see tickets about it.'],['senior','The change freeze starts Friday, so change requests need to go in before then.'],['peer','If a phishing report comes in, do not click anything in it. Check it against the security policy first.'],['manager','Please record the root cause on every ticket you close this week. The audit is coming.'],['exec','Downtime costs us money. Keep the team posted if anything major starts.']],
+ va:[['exec','My afternoon is going to move around today. Keep my calendar flexible after 2 PM.'],['peer','The travel agent is slow this week, so book anything urgent early.'],['dept','Please attach receipts to expense claims this month. We cannot process them without.'],['manager','Board papers are due soon. Check you have the latest versions before you circulate anything.'],['senior','Tip: confirm every meeting change with all attendees, not just the organiser.']],
+ ai:[['dept','I have noticed some inconsistent labels in the latest batch. Please reread the guidelines before your next set.'],['senior','When two guideline rules conflict, the precedence section decides. Don\'t guess.'],['peer','The gold set was updated this morning, so a few reference answers changed.'],['manager','Consistency matters more than speed this week. The client is auditing samples.'],['exec','The client renewal depends on this quarter\'s quality.']],
+ hr:[['peer','Reminder: keep employee-relations notes in the case file, not in chat.'],['manager','Recruitment season is close, so expect more CVs. Fair screening only.'],['dept','Payroll cut-off is Thursday. Changes after that move to next month.'],['senior','If a case feels sensitive, check the policy first and document every step.'],['exec','Staff turnover is on the leadership agenda this quarter.']],
+ da:[['dept','The revenue figures in last week\'s dashboard did not match ours. Please check the definitions before the next report.'],['manager','Leadership wants a clear recommendation, not just charts.'],['peer','Watch out for duplicates in the sales export. It happened again.'],['senior','Always say how confident you are in a number.'],['exec','I want to understand why revenue moved this month, in plain words.']]};
+CORP.careerPing=sh=>{try{if(!sh||!S.job)return;const role=sh.role||S.job.role,L=PINGS[role];if(!L||Math.random()>.6)return;const W=CORP.world(S.job);W.pingsUsed=W.pingsUsed||[];
+ let opts=L.map((p,i)=>i).filter(i=>!W.pingsUsed.includes(role+i));if(!opts.length){W.pingsUsed=W.pingsUsed.filter(x=>!x.startsWith(role));opts=L.map((p,i)=>i)}
+ const i=pick(opts),[who,gist]=L[i],c=CORP.char(who)||CORP.char('peer');if(!c)return;W.pingsUsed.push(role+i);
+ const chan=who==='exec'?'general':['manager','senior'].includes(c.id)?c.id:'team',msg={at:sh.clock+rnd(40,200),c:chan,w:c.name,x:gist};sh.pending.push(msg);
+ const co=coById(S.job.co);
+ CORP.llm(`Say this to the ${titleOf(sh.role,sh.level)} in the chat, in your own words: "${gist}"`,{ctx:{kind:'event',career:role,co:co.id,facts:gist,char:{id:c.id,name:c.name,role:c.role,dept:c.dept,style:c.style,rel:c.rel}}})
+  .then(r=>{if(r&&sh.pending.includes(msg))msg.x=CORP.cleanLine(r,gist,320)}).catch(()=>{})}catch(e){}};
+
+/* Task context: the AI writes why this work matters to the business. It never sees the answer key,
+   and the server rejects anything with numbers or references that aren't in the task title. */
+{const _ts=taskSheet;taskSheet=function(t,solo){let h=_ts(t,solo);
+ if(solo||!t||!S.shift||!META[t.type])return h;
+ if(t.story&&t.story.context){const tone={urgent:'bad',tense:'warn',busy:'warn'}[t.story.tone]||'';
+  h=h.replace('</header>',`<div class="small" style="margin-top:8px;padding:8px 10px;border-left:3px solid var(--line);background:var(--soft,#f6f7f9);border-radius:6px"><b>Why it matters.</b> ${esc(t.story.context)}${t.story.note?` <i>“${esc(t.story.note)}”</i>`:''}${tone?` <span class="chip ${tone}">${esc(t.story.tone)}</span>`:''}</div></header>`)}
+ else if(t.story===undefined&&!t.done&&CLOUD.ai&&CLOUD.ai.json&&(S.shift.storyN||0)<6){S.shift.storyN=(S.shift.storyN||0)+1;t.story=0;const co=coById(S.shift.co);
+  CLOUD.ai.json(`Task: ${t.title}. From: ${t.from}. Kind of work: ${TT[t.type].label}. Write its business context.`,{ctx:{kind:'taskstory',career:S.shift.role,co:co.id,task:`${t.title} (from ${t.from}; ${TT[t.type].label})`}})
+   .then(v=>{if(v&&v.context){t.story=v;if(ACT===t&&VIEW==='shift')renderMain()}else t.story=null}).catch(()=>{t.story=null})}
+ return h}}
+
+/* Weekly review: the manager's comment in their own voice, using only facts from the review record. */
+{const _rv=reviewHTML;reviewHTML=function(){const L=S.last;let h=_rv();if(!L||!L.comment)return h;
+ const mark=`"${esc(L.comment)}", ${esc(L.mgr)}`;
+ if(L.fb)h=h.replace(mark,`"${esc(L.fb)}", ${esc(L.mgr)}`);
+ else if(L.fb===undefined&&CLOUD.ai&&S.job&&L.co===S.job.co){L.fb=null;const ms=(L.metrics||[]).slice().sort((a,b)=>a[1]-b[1]),lo=ms[0],hi=ms[ms.length-1];
+  const br=(L.tasks||[]).filter(t=>t.breached).length,missed=L.mt&&L.mt.tot?L.mt.tot-L.mt.att:0;
+  const facts=`Weekly score ${L.score}.${hi?` Strongest: ${hi[0]} ${Math.round(hi[1])}.`:''}${lo&&lo!==hi?` Weakest: ${lo[0]} ${Math.round(lo[1])}.`:''} ${br} SLA breaches. ${(L.tasks||[]).length} tasks completed.${missed?` ${missed} meetings missed.`:''}`;
+  const co=coById(L.co);
+  CORP.llm(`Write your comment for this week's review. The standard comment would be: "${L.comment}"`,{ctx:{kind:'feedback',career:S.job.role,co:co.id,facts,char:{id:'manager',name:L.mgr||co.mgr.name,role:'Line manager',style:co.mgr.style}}})
+   .then(r=>{if(r){L.fb=CORP.cleanLine(r,L.comment,600);persist();if(VIEW==='review')render()}}).catch(()=>{})}
+ return h}}
 
 /* ---------- shell helpers ---------- */
 let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;
@@ -3566,12 +3619,13 @@ function runTerm(){const t=ACT,i=$('#termin');if(!t||!i||!i.value.trim())return;
 async function liveCustomer(t){t.st.req=true;const d=t.data,stat=$('#livestat');if(stat)stat.textContent='Customer is typing…';
  const co=SOLO?SOLO.co:coById(S.shift.co);
  const prompt=`Role-play a customer contacting ${co.name} (${co.ind}) support in Nigeria. You are a ${d.persona}. Issue: ${d.issue}. Write ONLY the customer's next chat message, 1-3 sentences, natural and realistic, no quotes or stage directions. Stay consistent with earlier messages. If the agent is clear, empathetic and gives a concrete fix, calm down and eventually say thanks. If the agent is vague, rude or ignores what you said, become more frustrated. Never mention you are AI.\n\nConversation so far:\n${d.log.map(m=>(m.r==='c'?'CUSTOMER: ':'AGENT: ')+m.x).join('\n')||'(none yet — open the chat)'}\nCUSTOMER:`;
- try{const r=await CLOUD.ai(prompt,{modelTier:'quick',cache:false});d.log.push({r:'c',x:String(r.text||'').trim().slice(0,600)||'Hello?'})}catch(e){d.log.push({r:'c',x:'Hello? Is anyone there? I need help with my order.'})}
+ const fb=d.log.length?pick(['Sorry, can you explain that again?','Okay. So what happens next?','Please, I just need this sorted today.']):`Hello, I need help: ${d.issue}`;
+ const r=await CORP.llm(prompt,{ctx:{kind:'customer',career:'cs',co:co.id,said:(d.log.filter(m=>m.r==='a').slice(-1)[0]||{}).x||'',char:{id:'live-'+(t.id||''),name:d.name||t.from,ptype:CORP.custType(d.persona,d.vip,t.from),persona:d.persona}}});d.log.push({r:'c',x:CORP.cleanLine(r,fb)})
  t.st.req=false;if(ACT===t){const lg=$('#livelog');if(lg)lg.innerHTML=TT.cs_live.logHTML(t);const s2=$('#livestat');if(s2)s2.textContent=TT.cs_live.ready(t)?'You can submit when the issue is resolved, or keep chatting.':''}}
 function liveSend(){const t=ACT,i=$('#liveinput');if(!t||!i||!i.value.trim()||t.st.req)return;t.data.log.push({r:'a',x:i.value.trim().slice(0,800)});i.value='';
  if(t.type==='cs_chat'){$('#livelog').innerHTML=TT.cs_chat.logHTML(t);const line=CORP.custTurn(t);t.st.req=true;const stat=$('#livestat');if(stat)stat.textContent='Customer is typing…';
   const done=x=>{t.data.log.push({r:'c',x});t.st.req=false;if(ACT===t){$('#livelog').innerHTML=TT.cs_chat.logHTML(t);const s2=$('#livestat');if(s2)s2.textContent=t.st.resolved?'The customer seems satisfied. Submit to close the chat.':TT.cs_chat.ready(t)?'Submit when resolved, or keep chatting.':''}};
-  const hist=t.data.log.slice(-6).map(m=>(m.r==='a'?'Agent: ':'Customer: ')+m.x).join('\n');const scf=(CUSTOMER_SCRIPTS[t.data.k]||{});CORP.llm(`You are ${t.data.name}, a customer of ${S.shift?coById(S.shift.co).name:"the company"}${t.data.vip?' (a VIP account holder)':''}, in a live support chat about: ${scf.topic||'a problem with your order'}. Your mood right now: ${t.st.mood<35?'upset':t.st.mood<65?'impatient':'calming down'}.\nThe chat so far:\n${hist}\nWhat you want to say next (keep this meaning exactly): "${line}". Reply with ONLY that customer's next chat message, said naturally in plain English, keeping every fact and reference number exactly. One or two short sentences. No quotation marks, no labels, no notes.`,{ctx:{kind:'customer',career:'cs',co:S.shift?S.shift.co:'',char:{name:t.data.name,vip:!!t.data.vip,persona:t.data.persona||t.data.mood||''}}}).then(r=>done(CORP.cleanLine(r,line)));return}
+  const hist=t.data.log.slice(-6).map(m=>(m.r==='a'?'Agent: ':'Customer: ')+m.x).join('\n');const scf=(CUSTOMER_SCRIPTS[t.data.k]||{});CORP.llm(`You are ${t.data.name}, a customer of ${S.shift?coById(S.shift.co).name:"the company"}${t.data.vip?' (a VIP account holder)':''}, in a live support chat about: ${scf.topic||'a problem with your order'}. Your mood right now: ${t.st.mood<35?'upset':t.st.mood<65?'impatient':'calming down'}.\nThe chat so far:\n${hist}\nWhat you want to say next (keep this meaning exactly): "${line}". Reply with ONLY that customer's next chat message, said naturally in plain English, keeping every fact and reference number exactly. One or two short sentences. No quotation marks, no labels, no notes.`,{ctx:{kind:'customer',career:'cs',co:S.shift?S.shift.co:'',said:t.data.log.filter(m=>m.r==='a').slice(-1)[0].x,char:{id:'chat-'+t.id,name:t.data.name,vip:!!t.data.vip,ptype:CORP.custType(t.data.persona||'',t.data.vip,t.data.name),persona:t.data.persona||t.data.mood||''}}}).then(r=>done(CORP.cleanLine(r,line)));return}
  $('#livelog').innerHTML=TT.cs_live.logHTML(t);liveCustomer(t)}
 
 async function submitTask(){const t=ACT;if(!t||t.done)return;const tt=TT[t.type];const f=$('#tf'),err=$('#taskerr');
@@ -3623,7 +3677,7 @@ function startShift(){const j=S.job;if(!j)return;if(CORP.leaveTake())return;cons
  const sen=C('senior');if(sen.mem.length&&Math.random()<.5)chat.push({c:'senior',w:sen.name,x:`Following up on what you asked me about last time. Did it work out?`});
  if(j.weeks===0)chat.push({c:'manager',w:co.mgr.name,x:`Welcome to ${co.name}! Your probation is ${j.probation} weeks. Read the knowledge base before acting, because our policies are specific. ${sen.name} is our most experienced person, so ask them anything.`});
  S.shift={day,co:co.id,role:j.role,tier,level:lvl,clock:540,tasks,chat,ev,app:'dash',sel:null,kb:true,paused:false,lunch:false,booked:[],unread:{manager:1,team:ev?1:0,general:1},chan:'manager',scratch:{},notes:[],pending:[]};
- CORP.mailDay(j);CORP.team(j);CORP.colRequest(S.shift);CORP.meetPlan(S.shift);CORP.mgmtMeeting(S.shift);CORP.dilemmaPlan(S.shift);CORP.objPlan(j);{const se=CORP.season(j);if(se){S.shift.season=se.t;S.shift.chat.push({c:'general',w:co.name,x:`${se.t}: ${se.x}`});S.shift.unread.general=(S.shift.unread.general||0)+1}}CORP.memoryLines(S.shift).forEach(m=>{S.shift.chat.push(m);S.shift.unread[m.c]=(S.shift.unread[m.c]||0)+1});BELL=0;VIEW='shift';ACT=null;persist();render();toast('Clocked in at 09:00');}
+ CORP.mailDay(j);CORP.team(j);CORP.colRequest(S.shift);CORP.meetPlan(S.shift);CORP.mgmtMeeting(S.shift);CORP.dilemmaPlan(S.shift);CORP.objPlan(j);{const se=CORP.season(j);if(se){S.shift.season=se.t;S.shift.chat.push({c:'general',w:co.name,x:`${se.t}: ${se.x}`});S.shift.unread.general=(S.shift.unread.general||0)+1}}CORP.memoryLines(S.shift).forEach(m=>{S.shift.chat.push(m);S.shift.unread[m.c]=(S.shift.unread[m.c]||0)+1});CORP.careerPing(S.shift);BELL=0;VIEW='shift';ACT=null;persist();render();toast('Clocked in at 09:00');}
 function curTask(){const sh=S.shift;return sh&&sh.sel?sh.tasks.find(t=>t.id===sh.sel)||null:null}
 function chatPush(c,w,x){const sh=S.shift;sh.chat.push({c,w,x,at:sh.clock});sh.unread[c]=(sh.unread[c]||0)+1;if(sh.app!=='chat')toast(`${w}: ${x.slice(0,70)}`);updateDock()}
 let ACC=0,LASTT=0;
@@ -3803,7 +3857,7 @@ async function chatSend(){const sh=S.shift,i=$('#chatin');if(!i||!i.value.trim()
  if(CORP.intent(txt)==='rude'){sh.rude=(sh.rude||0)+1;if(c.rel!=null)c.rel=clamp(c.rel-6,0,100)}let reply=CORP.reply(c,txt);if(c.id==='manager'&&['deadline','workload'].includes(CORP.intent(txt))&&!sh.flaggedDelay){sh.flaggedDelay=true;CORP.mgrAdj(S.job,'communication',2,'Flagged a delay or workload problem early')}
  if(reply==null){sh.pending.push({at:sh.clock+rnd(60,150),c:sh.chan,w:c.name,x:pick(['Sorry for the slow reply, we\'re swamped. Raise a ticket and we\'ll get to it.','Picked this up now. Can you send the details in the ticket?','Following up: this is in our queue for tomorrow.'])});return}
  const mem=c.mem.slice(-3).map(m=>m.x).join(' | ');
- const recent=sh.chat.filter(m=>m.c===sh.chan).slice(-5).map(m=>m.w+': '+m.x).join('\n');const llm=await CORP.llm(`You are ${c.name}, ${c.role} at ${co.name} (${co.ind}). Recent messages in this chat:\n${recent}\n Personality: ${STYLES[c.style]||c.style}. Relationship with the employee: ${c.rel}/100. Things they said to you before: ${mem||'none'}. The employee (${S.profile.name}, ${titleOf(sh.role,sh.level)}) writes: "${txt}". Here is the reply the game has decided on: "${reply}". Reply with ONLY your chat message in your own voice, 1-2 short sentences, keeping the meaning. Don't add promises, scores, pay or promotions, and don't do their tickets for them. No labels or notes.`,{ctx:{kind:'colleague',career:sh.role,co:co.id,title:titleOf(sh.role,sh.level),char:{name:c.name,role:c.role,style:STYLES[c.style]||c.style,rel:c.rel,mem:c.mem.slice(-3).map(m=>m.x)}}});
+ const recent=sh.chat.filter(m=>m.c===sh.chan).slice(-5).map(m=>m.w+': '+m.x).join('\n');const llm=await CORP.llm(`You are ${c.name}, ${c.role} at ${co.name} (${co.ind}). Recent messages in this chat:\n${recent}\n Personality: ${STYLES[c.style]||(typeof COL_STYLES!=='undefined'&&COL_STYLES[c.style])||c.style}. Relationship with the employee: ${c.rel}/100. Things they said to you before: ${mem||'none'}. The employee (${S.profile.name}, ${titleOf(sh.role,sh.level)}) writes: "${txt}". Here is the reply the game has decided on: "${reply}". Reply with ONLY your chat message in your own voice, 1-2 short sentences, keeping the meaning. Don't add promises, scores, pay or promotions, and don't do their tickets for them. No labels or notes.`,{ctx:{kind:c.id==='manager'?'manager':c.id==='exec'?'executive':'colleague',career:sh.role,co:co.id,title:titleOf(sh.role,sh.level),said:txt,char:{id:c.id,name:c.name,role:c.role,dept:c.dept,style:c.style,rel:c.rel,mem:[...(c.log||[]).slice(0,3).map(l=>l.x),...c.mem.slice(-2).map(m=>m.x)]}}});
  if(!S.shift)return;sh.chat.push({c:sh.chan,w:c.name,x:CORP.cleanLine(llm,reply),at:sh.clock});if(sh.app==='chat')renderMain();else{sh.unread[sh.chan]=(sh.unread[sh.chan]||0)+1;updateDock()}}
 
 /* ---------- CV builder ---------- */
@@ -3922,7 +3976,7 @@ document.addEventListener('change',e=>{if(e.target.id==='modesel'){const v=e.tar
 
 applyMgr();render();initCloud().catch(()=>{}).finally(()=>setTimeout(()=>{CORP.welcomeBack();setTimeout(()=>CORP.loginSetup(),50)},300));
 let NARROW=innerWidth<=760;addEventListener('resize',()=>{const n=innerWidth<=760;if(n!==NARROW){NARROW=n;if(VIEW==='shift')renderDesk()}});
-window.__DR={brandLogo:(c,h)=>brandLogo(c,h),homeApp:t=>homeApp(t),apply,RS,SHEET,brandMark,resignGate,cvScore:(r)=>cvScore(r),TT,TYPES,policy,COS,cvScore,get S(){return S},set S(v){S=v},startShift,finishShift,render,soloStart,apply,get IV(){return IV},get SOLO(){return SOLO},advance,CORP,selfTest:()=>CORP.selfTest(),acceptOffer,makeOffer,endOfWeek,coById,persist,renderHubBody,switchCareer,get VIEW(){return VIEW},set HUBTAB(v){HUBTAB=v},submitTask,collect};
+window.__DR={get CLOUD(){return CLOUD},brandLogo:(c,h)=>brandLogo(c,h),homeApp:t=>homeApp(t),apply,RS,SHEET,brandMark,resignGate,cvScore:(r)=>cvScore(r),TT,TYPES,policy,COS,cvScore,get S(){return S},set S(v){S=v},startShift,finishShift,render,soloStart,apply,get IV(){return IV},get SOLO(){return SOLO},advance,CORP,selfTest:()=>CORP.selfTest(),acceptOffer,makeOffer,endOfWeek,coById,persist,renderHubBody,switchCareer,get VIEW(){return VIEW},set HUBTAB(v){HUBTAB=v},submitTask,collect};
 }
 
 }

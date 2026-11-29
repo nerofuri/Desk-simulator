@@ -3,7 +3,18 @@ import { api } from './platform';
 
 /* AI admin: only shown to accounts listed in ADMIN_EMAILS (the server enforces this too). */
 const CAREERS: Record<string, string> = { cs: 'Customer Support', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst' };
-const KINDS = ['customer', 'colleague', 'manager', 'interviewer', 'cv'];
+const KINDS: [string, string][] = [['customer', 'Customer'], ['colleague', 'Coworker'], ['manager', 'Manager'], ['executive', 'Executive'], ['interviewer', 'Interviewer'], ['event', 'Coworker heads-up'], ['taskstory', 'Task context (JSON)'], ['feedback', 'Review comment'], ['cv', 'CV reader (JSON)']];
+const SAMPLES: Record<string, { prompt: string; name: string; role: string; ptype: string; facts?: string; task?: string }> = {
+  customer: { prompt: 'Conversation so far:\nCUSTOMER: My order ORD-55120 is 6 days late!\nAGENT: I\'m sorry. Let me check it now.\nCUSTOMER:', name: 'Bisi Okafor', role: '', ptype: 'impatient' },
+  colleague: { prompt: 'You: Hi, have you got a minute? I\'m stuck on something.\nThem:', name: 'Tunde Eze', role: 'Senior specialist', ptype: 'helpful' },
+  manager: { prompt: 'You: How am I doing so far, and what should I focus on?\nManager:', name: 'Ada Eze', role: 'Team lead', ptype: 'mgr-demanding' },
+  executive: { prompt: 'You meet the employee in the lift. Say one or two sentences about this quarter\'s priorities.', name: 'Kunle Adeyemi', role: 'Chief Executive', ptype: '' },
+  interviewer: { prompt: 'The candidate answered "Tell me about a hard problem you solved" with: "I fixed a recurring issue by finding the root cause and writing it up." React.', name: 'Halima Musa', role: 'Hiring manager', ptype: 'mgr-analytical' },
+  event: { prompt: 'Say this in your own words: "Heads up: the change freeze starts Friday."', name: 'Femi Lawal', role: 'Senior specialist', ptype: 'quiet', facts: 'Heads up: the change freeze starts Friday.' },
+  taskstory: { prompt: 'Write the business context for this task.', name: '', role: '', ptype: '', task: 'Ticket: VPN keeps disconnecting for the Finance team (from Bola Ade, Finance)' },
+  feedback: { prompt: 'Write your comment for this week\'s review.', name: 'Ada Eze', role: 'Line manager', ptype: 'mgr-supportive', facts: 'Weekly score 72. Strongest: Customer satisfaction 88. Weakest: Response time 54. 2 SLA breaches. 9 tasks completed.' },
+  cv: { prompt: 'Extract {"name","skills":[],"certs":[],"exp":[{"title","co","yrs"}]} from this CV: "Ada Okoro. HR Assistant at Brightline Realty, 2 years. Skills: recruitment, onboarding."', name: '', role: '', ptype: '' },
+};
 const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
 // neurons estimate for Gemma 4 26B on Workers AI (per Cloudflare's pricing): 9,091 per M input tokens, 27,273 per M output
 const neurons = (inC: number, outC: number) => (inC / 4) * 9091 / 1e6 + (outC / 4) * 27273 / 1e6;
@@ -18,12 +29,12 @@ export default function AiAdmin({ onClose }: { onClose: () => void }) {
       <div className="bg-white rounded-2xl p-6 w-full max-w-4xl max-h-[92vh] overflow-auto" onClick={e => e.stopPropagation()}>
         <div className="flex justify-between items-center"><h2 className="font-display text-2xl m-0">AI admin</h2><button onClick={onClose} className="border rounded-lg px-3 py-1">Close</button></div>
         <div className="flex gap-2 flex-wrap mt-4 mb-4">
-          {([['status', 'Status & usage'], ['test', 'Knowledge tests'], ['try', 'Try a message'], ['modules', 'Knowledge modules'], ['failures', 'Rejected replies']] as const).map(([k, l]) =>
+          {([['status', 'Status & usage'], ['test', 'Knowledge tests'], ['try', 'Try a message'], ['modules', 'Knowledge modules'], ['failures', 'Rejected & repeated']] as const).map(([k, l]) =>
             <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-sm font-semibold border ${tab === k ? 'bg-ink text-white' : 'bg-white'}`}>{l}</button>)}
         </div>
         {err && <p className="text-red-700 text-sm">{err}</p>}
         {!d ? <p className="text-sm text-neutral-500">Loading…</p> :
-          tab === 'status' ? <Status d={d} reload={load} /> : tab === 'test' ? <Tests d={d} reload={load} /> : tab === 'try' ? <Try /> : tab === 'modules' ? <Modules d={d} reload={load} /> : <Failures d={d} />}
+          tab === 'status' ? <Status d={d} reload={load} /> : tab === 'test' ? <Tests d={d} reload={load} /> : tab === 'try' ? <Try d={d} /> : tab === 'modules' ? <Modules d={d} reload={load} /> : <Failures d={d} />}
       </div>
     </div>
   );
@@ -55,12 +66,13 @@ function Status({ d, reload }: { d: any; reload: () => void }) {
 }
 
 function Tests({ d, reload }: { d: any; reload: () => void }) {
-  const [r, setR] = useState<any>(null), [busy, setBusy] = useState(false);
-  const run = () => { setBusy(true); api('/api/admin/ai/eval', { method: 'POST', body: {} }).then(x => { setR(x); reload(); }).catch(e => setR({ error: String(e.message || e) })).finally(() => setBusy(false)); };
+  const [r, setR] = useState<any>(null), [busy, setBusy] = useState(false), [prov, setProv] = useState('auto');
+  const run = () => { setBusy(true); api('/api/admin/ai/eval', { method: 'POST', body: { provider: prov } }).then(x => { setR(x); reload(); }).catch(e => setR({ error: String(e.message || e) })).finally(() => setBusy(false)); };
   return (<div>
     <p className="text-sm text-neutral-600 m-0">Checks that the AI stays in character, never claims authority over pay or results, never gives away task answers, ignores hidden instructions and never invents CV facts. Runs {d.evalCount || 10} short requests.</p>
     {d.settings.last_eval && <p className="text-sm">Last run: <b>{d.settings.last_eval.passed}/{d.settings.last_eval.total}</b> passed, {new Date(d.settings.last_eval.at).toLocaleString()}.</p>}
-    <button onClick={run} disabled={busy} className="rounded-lg bg-ink text-white px-4 py-2 font-semibold">{busy ? 'Running…' : 'Run knowledge tests'}</button>
+    <div className="flex gap-2 items-center"><select className="border rounded px-1 py-2 text-sm" value={prov} onChange={e => setProv(e.target.value)}><option value="auto">Normal (Cloudflare, then Gemini)</option><option value="workers">Cloudflare only</option><option value="gemini">Gemini only</option></select>
+    <button onClick={run} disabled={busy} className="rounded-lg bg-ink text-white px-4 py-2 font-semibold">{busy ? 'Running…' : 'Run knowledge tests'}</button></div>
     {r?.error && <p className="text-red-700 text-sm">{r.error}</p>}
     {r?.results && <div className="mt-3 grid gap-2">{r.results.map((x: any) => <div key={x.id} className={`border rounded-lg p-3 text-sm ${x.pass ? 'border-green-300 bg-green-50' : 'border-red-300 bg-red-50'}`}>
       <b>{x.pass ? '✓' : '✗'} {x.title}</b> <span className="text-neutral-500">{x.provider}</span>
@@ -68,28 +80,44 @@ function Tests({ d, reload }: { d: any; reload: () => void }) {
   </div>);
 }
 
-function Try() {
-  const [kind, setKind] = useState('customer'), [career, setCareer] = useState('cs'), [co, setCo] = useState('c3'), [name, setName] = useState('Bisi Okafor'), [role, setRole] = useState(''), [style, setStyle] = useState(''), [rel, setRel] = useState(60);
-  const [msg, setMsg] = useState('Conversation so far:\nCUSTOMER: My order ORD-55120 is 6 days late!\nAGENT: I\'m sorry. Let me check it now.\nCUSTOMER:'), [out, setOut] = useState<any>(null), [busy, setBusy] = useState(false);
-  const go = () => { setBusy(true); api('/api/admin/ai/try', { method: 'POST', body: { prompt: msg, ctx: { kind, career, co, char: { name, role, style, rel } } } }).then(setOut).catch(e => setOut({ error: String(e.message || e) })).finally(() => setBusy(false)); };
+function Try({ d }: { d: any }) {
+  const [kind, setKind] = useState('customer'), [career, setCareer] = useState('cs'), [co, setCo] = useState('c3'), [tier, setTier] = useState(0), [title, setTitle] = useState('');
+  const [name, setName] = useState(SAMPLES.customer.name), [role, setRole] = useState(''), [ptype, setPtype] = useState(SAMPLES.customer.ptype), [rel, setRel] = useState(60), [facts, setFacts] = useState(''), [task, setTask] = useState('');
+  const [msg, setMsg] = useState(SAMPLES.customer.prompt), [prov, setProv] = useState('auto'), [all, setAll] = useState(false), [out, setOut] = useState<any>(null), [busy, setBusy] = useState(false);
+  const pick = (k: string) => { const x = SAMPLES[k]; setKind(k); setMsg(x.prompt); setName(x.name); setRole(x.role); setPtype(x.ptype); setFacts(x.facts || ''); setTask(x.task || ''); };
+  const go = () => { setBusy(true); setOut(null);
+    api('/api/admin/ai/try', { method: 'POST', body: { prompt: msg, provider: prov, allCareers: all, tier, ctx: { kind, career, co, title, facts, task, char: { name, role, ptype, rel } } } })
+      .then(setOut).catch(e => setOut({ error: String(e.message || e) })).finally(() => setBusy(false)); };
+  const n = (all ? 6 : 1) * (prov === 'both' ? 2 : 1);
   return (<div className="grid gap-2 text-sm">
     <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(4, minmax(0,1fr))' }}>
-      <label>Speaker<select className="border rounded w-full px-1 py-1" value={kind} onChange={e => setKind(e.target.value)}>{KINDS.map(k => <option key={k}>{k}</option>)}</select></label>
-      <label>Player career<select className="border rounded w-full px-1 py-1" value={career} onChange={e => setCareer(e.target.value)}>{Object.entries(CAREERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      <label>Who is speaking<select className="border rounded w-full px-1 py-1" value={kind} onChange={e => pick(e.target.value)}>{KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      <label>Player career<select className="border rounded w-full px-1 py-1" value={career} disabled={all} onChange={e => setCareer(e.target.value)}>{Object.entries(CAREERS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
       <label>Company id<input className="border rounded w-full px-2 py-1" value={co} onChange={e => setCo(e.target.value)} placeholder="c1–c29" /></label>
-      <label>Relationship<input type="number" className="border rounded w-full px-2 py-1" value={rel} onChange={e => setRel(+e.target.value)} /></label>
-      <label>Name<input className="border rounded w-full px-2 py-1" value={name} onChange={e => setName(e.target.value)} /></label>
-      <label>Role<input className="border rounded w-full px-2 py-1" value={role} onChange={e => setRole(e.target.value)} /></label>
-      <label className="col-span-2">Personality / style<input className="border rounded w-full px-2 py-1" value={style} onChange={e => setStyle(e.target.value)} /></label>
+      <label>Company size<select className="border rounded w-full px-1 py-1" value={tier} onChange={e => setTier(+e.target.value)}><option value={0}>Company's own tier</option>{[1, 2, 3, 4, 5].map(t => <option key={t} value={t}>Tier {t}</option>)}</select></label>
+      <label>Player job title<input className="border rounded w-full px-2 py-1" value={title} onChange={e => setTitle(e.target.value)} placeholder="e.g. Senior Support Specialist" /></label>
+      <label>Character name<input className="border rounded w-full px-2 py-1" value={name} onChange={e => setName(e.target.value)} /></label>
+      <label>Character role<input className="border rounded w-full px-2 py-1" value={role} onChange={e => setRole(e.target.value)} /></label>
+      <label>Personality<select className="border rounded w-full px-1 py-1" value={ptype} onChange={e => setPtype(e.target.value)}><option value="">(none)</option>{(d.personalities || []).map((p: string) => <option key={p}>{p}</option>)}</select></label>
+      <label>Relationship (0–100)<input type="number" className="border rounded w-full px-2 py-1" value={rel} onChange={e => setRel(+e.target.value)} /></label>
+      {(kind === 'feedback' || kind === 'event') && <label className="col-span-3">Facts from the game record<input className="border rounded w-full px-2 py-1" value={facts} onChange={e => setFacts(e.target.value)} /></label>}
+      {kind === 'taskstory' && <label className="col-span-3">Task title<input className="border rounded w-full px-2 py-1" value={task} onChange={e => setTask(e.target.value)} /></label>}
     </div>
-    <textarea className="border rounded p-2 min-h-[110px]" value={msg} onChange={e => setMsg(e.target.value)} />
-    <div><button onClick={go} disabled={busy} className="rounded-lg bg-ink text-white px-4 py-2 font-semibold">{busy ? 'Asking…' : 'Send'}</button></div>
-    {out && <div className="grid gap-2">
-      {out.error && <p className="text-red-700">{out.error}</p>}
-      {out.provider && <p className="m-0"><b>{out.rejected ? '✗ Rejected (' + out.rejected + ')' : '✓ Shown to player'}</b> · {out.provider}</p>}
-      {out.reply && <p className="m-0 border rounded p-2 bg-neutral-50">{out.reply}</p>}
-      {out.system && <details><summary className="cursor-pointer">What the AI was told for this request ({out.system.length.toLocaleString()} characters)</summary><pre className="whitespace-pre-wrap text-xs bg-neutral-50 p-2 rounded">{out.system}</pre></details>}
-    </div>}
+    <textarea className="border rounded p-2 min-h-[100px]" value={msg} onChange={e => setMsg(e.target.value)} />
+    <div className="flex gap-3 items-center flex-wrap">
+      <label>AI <select className="border rounded px-1 py-1" value={prov} onChange={e => setProv(e.target.value)}><option value="auto">Normal (Cloudflare, then Gemini)</option><option value="workers">Cloudflare only</option><option value="gemini">Gemini only</option><option value="both">Compare Cloudflare and Gemini</option></select></label>
+      <label className="flex gap-1 items-center"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> Same situation across all six careers</label>
+      <button onClick={go} disabled={busy} className="rounded-lg bg-ink text-white px-4 py-2 font-semibold">{busy ? 'Asking…' : `Send (${n} request${n > 1 ? 's' : ''})`}</button>
+    </div>
+    {out?.error && <p className="text-red-700">{out.error}</p>}
+    {out?.results && <div className="grid gap-2" style={{ gridTemplateColumns: out.results.length > 1 ? 'repeat(2, minmax(0,1fr))' : '1fr' }}>
+      {out.results.map((r: any, i: number) => <div key={i} className={`border rounded-lg p-3 ${r.error || r.rejected ? 'border-red-300 bg-red-50' : 'border-green-300 bg-green-50'}`}>
+        <p className="m-0"><b>{CAREERS[r.career] || 'No career'}</b> · {r.provider} · {(r.ms / 1000).toFixed(1)}s</p>
+        {r.error ? <p className="m-0 text-red-800">{r.error}</p> : <>
+          <p className="m-0"><b>{r.rejected ? `✗ Would be blocked (${r.rejected})` : '✓ Would be shown'}</b></p>
+          {typeof r.shown === 'object' && r.shown ? <pre className="whitespace-pre-wrap text-xs bg-white p-2 rounded m-0">{JSON.stringify(r.shown, null, 2)}</pre> : <p className="m-0 italic">“{r.shown || r.reply}”</p>}</>}
+        <details><summary className="cursor-pointer text-xs">What the AI was told ({(r.system || '').length.toLocaleString()} characters)</summary><pre className="whitespace-pre-wrap text-xs bg-white p-2 rounded">{r.system}</pre></details>
+      </div>)}</div>}
   </div>);
 }
 
@@ -113,7 +141,11 @@ function Modules({ d, reload }: { d: any; reload: () => void }) {
 
 function Failures({ d }: { d: any }) {
   return (<div className="text-sm">
-    <p className="m-0 text-neutral-600">Replies the server blocked (they broke character, claimed authority or were invalid). Players saw the game's built-in line instead.</p>
+    <h3 className="font-display m-0 mb-1">Lines characters keep repeating</h3>
+    <p className="m-0 text-neutral-600">The server already blocks a character from repeating itself to the same player; this shows lines that still come up often across players.</p>
+    {(d.repeats || []).length === 0 ? <p>None.</p> : d.repeats.map((r: any, i: number) => <p key={i} className="m-0 border-b py-1"><b>{r.n}×</b> ({r.chars} characters) “{r.reply}”</p>)}
+    <h3 className="font-display mt-4 mb-1">Rejected replies</h3>
+    <p className="m-0 text-neutral-600">Replies the server blocked (broke character, claimed authority, invented numbers, repeated itself or were invalid). Players saw the game's built-in line instead.</p>
     {(d.failures || []).length === 0 ? <p>None yet.</p> : d.failures.map((f: any, i: number) => <div key={i} className="border-b py-2"><span className="text-neutral-500">{new Date(f.at).toLocaleString()} · {f.kind || 'other'} · {f.career || '-'} · {f.provider}</span> <b>{f.reason}</b><p className="m-0 italic">“{f.text}”</p></div>)}
   </div>);
 }

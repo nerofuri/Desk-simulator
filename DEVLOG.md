@@ -1,5 +1,17 @@
 # Development log
 
+## 2026-11-29: Career & character intelligence
+
+- One shared AI brain for Cloudflare Workers AI (first) and Google Gemini (fallback); both get the same knowledge and the same reply checks. No AI means built-in lines; nothing official ever depends on the AI.
+- Knowledge modules (`functions/api/brain.ts`, editable and versioned in AI admin): core rules, workplace world, six career profiles (responsibilities, terms, evaluation criteria, people around them), five company-tier profiles, and one module per kind of speaker: customer, coworker, manager, executive, interviewer, CV reader, coworker heads-up, task context (JSON), review comment.
+- Personality library: 13 customer types, 11 coworker types, 5 manager styles; the game's own style names map onto them. Customers get a stable personality (not every customer is angry).
+- The server reads the player's real career, company, level and title from their save, and managers get the server's own weekly-review record. Browser-supplied records and memories are ignored.
+- Character memory on the server (`ai_char_log`, last 8 lines per character per player): characters recall earlier conversations and are told not to repeat their openings; near-duplicates are blocked.
+- Structured outputs are validated: task context must be JSON, can't add numbers or references that aren't in the task title, and never sees the answer key; review comments and heads-ups can only use the record's numbers.
+- In the game: "Why it matters" business context on opened tasks (up to 6 a shift), one career-specific coworker heads-up per shift at most, the weekly review comment in the manager's voice, and coworker/manager/executive chat with personality, department, validated relationship events and what was said.
+- AI admin: compare Cloudflare and Gemini side by side, run one situation across all six careers, pick company tier, title and personality, inspect parsed JSON, see repeated lines and rejected replies; 14 knowledge tests run in parallel.
+- Removed an unreleased, uncommitted Sales career found in the working files (owner's decision).
+
 ## 2026-11-28: v1.0
 
 ### Phase 1: Foundation ✅
