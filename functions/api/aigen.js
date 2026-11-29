@@ -304,4 +304,121 @@ G.add('da_pivot',(g,{out})=>{const cats=g.S(['Electronics','Groceries','Fashion'
  (d,a,{notes,N})=>{let ok=0;d.cats.forEach((c,i)=>{if(numEq(a['s'+i],d.tot[c],0))ok++;else notes.push(N(false,`${c}: ${NG(d.tot[c])}.`))});return{score:ok/d.cats.length*100,metric:['pivot',ok,d.cats.length]}});
 })();
 
+/* ============================ SALES ============================
+   Every sales task has an exact key from the company's sales policy,
+   so the browser and the server grade it the same way. */
+(()=>{const G=AIG,{NG,FN,LN,CITY}=G;
+const nm=g=>`${g.P(FN)} ${g.P(LN)}`;
+const H=s=>{let h=2166136261;for(const c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
+const numEq=(a,b,tol)=>{const x=parseFloat(String(a==null?'':a).replace(/[₦,%\s]/g,''));return Number.isFinite(x)&&Math.abs(x-b)<=(tol||0)};
+const chance=(ok,n)=>Math.max(0,(ok/n-.5)/.5);
+/* sales policy for a company (stable per company) */
+const spol=coId=>{const k=H(coId+'sapol');return{budgetMin:[500000,1000000,2000000,750000][k&3],maxMonths:[3,6,6,4][(k>>>2)&3],discAuth:[5,10,8,10][(k>>>4)&3],discFloor:[15,20,20,25][(k>>>6)&3],
+ vol:[[[10,5],[50,10]],[[20,5],[100,12]],[[10,4],[40,8]],[[25,6],[80,10]]][(k>>>8)&3],rate:[5,4,6,5][(k>>>10)&3],accel:[1.5,2,1.5,1.25][(k>>>12)&3],quota:[5e6,8e6,10e6,6e6][(k>>>14)&3],
+ stale:[14,21,30,14][(k>>>16)&3],churnDrop:[30,25,30,20][(k>>>18)&3],churnTix:[3,4,3,5][(k>>>20)&3],coolOff:[14,7,14,30][(k>>>22)&3],vat:7.5,
+ stages:[['Prospect',10],['Qualified',25],['Proposal',50],['Negotiation',75]]}};
+G.spol=spol;
+const ORGS=['Harbourline Logistics','Kestrel Foods','Brightpath Schools','Tamarind Hotels','Northgate Clinics','Onyx Builders','Cedar Microfinance','Lumen Pharmacies','Riverside Malls','Sable Agro','Pinecrest Estates','Vantage Hauliers'];
+const PRODS=[['Business plan (per user, yearly)',[45000,60000,75000]],['Point-of-sale terminal',[120000,150000,180000]],['Fleet tracker (per vehicle, yearly)',[36000,48000]],['Support package (yearly)',[250000,400000]],['Training day (per group)',[180000,220000]]];
+
+/* 1. lead qualification: rules in order */
+const QOPT=['Qualified: book a discovery call','Disqualify: no clear need','Disqualify: below minimum budget','Nurture: find the decision-maker','Nurture: buying later'];
+G.add('sa_qualify',(g,{out,co})=>{const p=spol(co);const n=g.I(4,6);const leads=[];for(let i=0;i<n;i++){const kind=g.P(['ok','ok','need','budget','dm','time']);
+  const L={org:g.P(ORGS),who:nm(g),need:kind!=='need',budget:kind==='budget'?Math.round(p.budgetMin*g.P([.3,.5,.7])/1000)*1000:Math.round(p.budgetMin*g.P([1.2,1.8,3,5])/1000)*1000,dm:kind!=='dm',months:kind==='time'?p.maxMonths+g.I(2,6):g.I(1,p.maxMonths)};
+  L.k=!L.need?QOPT[1]:L.budget<p.budgetMin?QOPT[2]:!L.dm?QOPT[3]:L.months>p.maxMonths?QOPT[4]:QOPT[0];leads.push(L)}
+  return out(`Qualify ${n} new inbound leads`,g.P(['Marketing team','Sales Development Lead']),'CRM',{leads,min:p.budgetMin,max:p.maxMonths})},
+ (d,a,{notes,N})=>{let ok=0;d.leads.forEach((L,i)=>{if(a['q'+i]===L.k)ok++;else notes.push(N(false,`${L.org}: ${L.k}.`))});return{score:ok/d.leads.length*100,metric:['qualify',ok,d.leads.length]}});
+
+/* 2. quote builder */
+G.add('sa_quote',(g,{out,co})=>{const p=spol(co);const pr=g.S(PRODS).slice(0,2);const lines=pr.map(x=>({p:x[0],price:g.P(x[1]),qty:g.P([4,8,12,15,25,30,45,60,90,120])}));
+  const qty=lines.reduce((s,l)=>s+l.qty,0),sub=lines.reduce((s,l)=>s+l.qty*l.price,0);const vd=p.vol.filter(t=>qty>=t[0]).map(t=>t[1]).pop()||0;
+  const disc=Math.round(sub*vd/100),net=sub-disc,vat=Math.round(net*p.vat/100),total=net+vat;
+  return out(`Quote for ${g.P(ORGS)}`,nm(g)+' (prospect)','Quotes',{lines,qty,sub,vd,disc,vat,total,vol:p.vol})},
+ (d,a,{notes,N})=>{let s=0;[['sub',d.sub,'Subtotal'],['disc',d.disc,'Volume discount'],['vat',d.vat,'VAT'],['total',d.total,'Total']].forEach(([k,v,l])=>{if(numEq(a[k],v,1))s+=25;else notes.push(N(false,`${l}: ${NG(v)}.`))});
+  if(d.vd===0&&s<100)notes.push(N(false,`${d.qty} units is below the first volume tier, so no volume discount applies.`));return{score:s,metric:['quote',s===100?1:0,1]}});
+
+/* 3. discount requests: authority limits */
+const DOPT=['Approve: within my authority','Escalate to the sales manager','Decline: below the price floor, offer value instead','Decline and report it to compliance'];
+G.add('sa_discount',(g,{out,co})=>{const p=spol(co);const n=4;const reqs=[];const gift=g.r()<.5?g.I(0,n-1):-1;
+  for(let i=0;i<n;i++){if(i===gift){reqs.push({org:g.P(ORGS),who:nm(g),val:g.I(8,60)*100000,pct:0,gift:true,k:DOPT[3]});continue}
+   const band=g.P(['in','mid','out']);const pct=band==='in'?g.I(2,p.discAuth):band==='mid'?g.I(p.discAuth+1,p.discFloor):g.I(p.discFloor+2,p.discFloor+15);
+   reqs.push({org:g.P(ORGS),who:nm(g),val:g.I(8,60)*100000,pct,k:pct<=p.discAuth?DOPT[0]:pct<=p.discFloor?DOPT[1]:DOPT[2]})}
+  return out('Discount requests waiting for you',g.P(['Sales Manager','Deal Desk']),'Deals',{reqs,auth:p.discAuth,floor:p.discFloor})},
+ (d,a,{notes,N})=>{let ok=0;d.reqs.forEach((r,i)=>{if(a['d'+i]===r.k)ok++;else notes.push(N(false,`${r.org}: ${r.k}.`))});return{score:ok/d.reqs.length*100,metric:['discount',ok,d.reqs.length]}});
+
+/* 4. pipeline review: weighted forecast + stale deals */
+G.add('sa_pipeline',(g,{out,co})=>{const p=spol(co);const deals=[];for(let i=0;i<6;i++){const st=g.P(p.stages);deals.push({org:g.P(ORGS),stage:st[0],prob:st[1],val:g.I(5,90)*100000,days:g.P([2,5,9,p.stale+3,p.stale+12,30+p.stale])})}
+  deals.forEach(x=>x.stale=x.days>p.stale);if(!deals.some(x=>x.stale))deals[0].days=p.stale+6,deals[0].stale=true;
+  const fc=deals.reduce((s,x)=>s+x.val*x.prob/100,0);return out('Monthly pipeline review',g.P(['Sales Manager','Head of Sales']),'CRM',{deals,fc:Math.round(fc),stale:p.stale})},
+ (d,a,{notes,N})=>{let s=0;if(numEq(a.fc,d.fc,1))s+=50;else notes.push(N(false,`Weighted forecast: ${NG(d.fc)} (each deal's value × its stage probability).`));
+  let ok=0;d.deals.forEach((x,i)=>{const k=x.stale?'Follow up now':'On track';if(a['s'+i]===k)ok++;else notes.push(N(false,`${x.org}: ${k} (${x.days} days since last contact).`))});s+=chance(ok,d.deals.length)*50;return{score:s,metric:['pipeline',ok,d.deals.length]}});
+
+/* 5. commission check */
+G.add('sa_commission',(g,{out,co})=>{const p=spol(co);const deals=[];const n=g.I(4,5);const target=p.quota*g.P([.6,.9,1.2,1.4]);for(let i=0;i<n;i++)deals.push({org:g.P(ORGS),val:Math.round(target/n*g.P([.7,.9,1.1,1.3])/10000)*10000,can:false,days:0});
+  const ci=g.I(0,n-1);deals[ci].can=true;deals[ci].days=g.I(2,p.coolOff);const elig=deals.filter(x=>!x.can).reduce((s,x)=>s+x.val,0);
+  const comm=Math.round(Math.min(elig,p.quota)*p.rate/100+Math.max(0,elig-p.quota)*p.rate*p.accel/100);
+  return out('Check your commission statement',g.P(['Finance team','Sales Operations']),'Commission',{deals,elig,comm,rate:p.rate,accel:p.accel,quota:p.quota,cool:p.coolOff})},
+ (d,a,{notes,N})=>{let s=0;if(numEq(a.elig,d.elig,1))s+=50;else notes.push(N(false,`Eligible sales: ${NG(d.elig)}. A deal cancelled within the ${d.cool}-day cooling-off period does not count.`));
+  if(numEq(a.comm,d.comm,1))s+=50;else notes.push(N(false,`Commission: ${NG(d.comm)} (${d.rate}% up to quota, ${d.rate*d.accel}% above it).`));return{score:s,metric:['commission',s===100?1:0,1]}});
+
+/* 6. objection handling: one honest, effective response each */
+const OBJ=[{o:'"Your price is higher than what we pay now."',best:'Ask what their current option costs them in downtime and show the total value over a year',bad:['Tell them the price goes up tomorrow so they should sign today','Say their current supplier is going out of business','Offer the maximum discount straight away']},
+ {o:'"We\'re already talking to two of your competitors."',best:'Ask what matters most in their decision and show where we are strongest, without criticising the others',bad:['Tell them the competitors have poor reviews and legal problems','Say you can beat any price without checking','Stop the conversation: they are not serious']},
+ {o:'"I need to run this past my director."',best:'Offer a short call with the director and send a one-page summary they can share',bad:['Push them to sign today without the director','Go around them and call the director yourself','Send the full 40-page proposal and wait']},
+ {o:'"Now isn\'t a good time. Maybe next year."',best:'Ask what will change next year and agree a specific follow-up date',bad:['Invent a limited-time offer that ends Friday','Keep calling every day until they agree','Remove them from the CRM']},
+ {o:'"How do I know this will actually work for us?"',best:'Share a relevant customer example and offer a small pilot with agreed success measures',bad:['Guarantee a 100% return on investment','Say every customer loves it','Tell them to trust you']},
+ {o:'"Can you put a few extra features in the contract for free?"',best:'Clarify which features they need and quote them properly or escalate to the deal desk',bad:['Promise the features verbally without writing them down','Agree to everything to close the deal','Tell them features cannot be discussed']}];
+G.add('sa_objection',(g,{out})=>{const qs=g.S(OBJ).slice(0,4).map(x=>({o:x.o,opts:g.S([x.best,...x.bad]),best:x.best}));return out(`Objections from ${g.P(ORGS)}`,g.P(['Sales Manager','Senior Account Executive']),'Calls',{qs})},
+ (d,a,{notes,N})=>{let ok=0;d.qs.forEach((q,i)=>{if(a['o'+i]===q.best)ok++;else notes.push(N(false,`${q.o} Best: ${q.best}.`))});return{score:ok/d.qs.length*100,metric:['objection',ok,d.qs.length]}});
+
+/* 7. CRM hygiene */
+const COPT=['No problem','Add a dated next step','Move back: stage is ahead of the evidence','Closed Won needs a signed contract','Merge: duplicate account'];
+G.add('sa_crm',(g,{out})=>{const recs=[];const used=[];for(let i=0;i<6;i++){const k=g.P([0,0,1,2,3,4]);let r={org:g.P(ORGS.filter(o=>!used.includes(o))),stage:g.P(['Qualified','Proposal','Negotiation']),next:g.P(['Demo on Tuesday','Send proposal Friday','Call CFO on the 14th']),proposal:true,contract:false,k:COPT[0]};
+  if(k===1)r.next='';if(k===2){r.stage='Negotiation';r.proposal=false}if(k===3){r.stage='Closed Won';r.contract=false}if(k===4&&recs.length){r.org=recs[0].org}else used.push(r.org);
+  r.k=k===4&&r.org===recs[0]?.org?COPT[4]:COPT[k===4?0:k];recs.push(r)}
+  return out('CRM clean-up before the forecast call',g.P(['Sales Operations','Sales Manager']),'CRM',{recs})},
+ (d,a,{notes,N})=>{let ok=0;d.recs.forEach((r,i)=>{if(a['c'+i]===r.k)ok++;else notes.push(N(false,`Row ${i+1} (${r.org}): ${r.k}.`))});return{score:ok/d.recs.length*100,metric:['crm',ok,d.recs.length]}});
+
+/* 8. account renewals and win-back */
+const ROPT=['Retention plan: call this week','Upsell: propose more seats','Send the standard renewal','No action yet'];
+G.add('sa_renewal',(g,{out,co})=>{const p=spol(co);const accts=[];for(let i=0;i<5;i++){const kind=g.P(['risk','risk2','up','std','none']);
+  const A={org:g.P(ORGS),use:kind==='risk'?-(p.churnDrop+g.I(2,25)):g.I(-p.churnDrop+3,25),tix:kind==='risk2'?p.churnTix+g.I(0,3):g.I(0,p.churnTix-1),days:kind==='none'?g.I(90,200):g.I(10,60),seats:kind==='up'};
+  if(kind==='none')A.seats=false;A.k=(-A.use>=p.churnDrop||A.tix>=p.churnTix)?ROPT[0]:A.seats?ROPT[1]:A.days<=60?ROPT[2]:ROPT[3];accts.push(A)}
+  return out('Account health check',g.P(['Customer Success Lead','Sales Manager']),'Accounts',{accts,drop:p.churnDrop,tix:p.churnTix})},
+ (d,a,{notes,N})=>{let ok=0;d.accts.forEach((x,i)=>{if(a['r'+i]===x.k)ok++;else notes.push(N(false,`${x.org}: ${x.k}.`))});return{score:ok/d.accts.length*100,metric:['renewal',ok,d.accts.length]}});
+
+/* 9. follow-up email after a discovery call (written, rule-checked) */
+const NEEDS=[['track their delivery vans','track|van|fleet|vehicle|deliver'],['speed up checkout in their stores','checkout|till|queue|store|pos|payment'],['train new staff faster','train|staff|onboard'],['cut downtime on their systems','downtime|outage|support|uptime'],['manage school fees online','fee|school|payment|parent']];
+G.add('sa_email',(g,{out})=>{const x=g.P(NEEDS);return out('Follow-up email after a discovery call',nm(g)+' at '+g.P(ORGS),'Email',{who:nm(g),need:x[0],re:x[1]})},
+ (d,a,{notes,N,words})=>{const t=String(a.reply||'');let s=0;
+  if(/\b(hi|hello|dear|good (morning|afternoon))\b/i.test(t))s+=15;else notes.push(N(false,'Open with a greeting.'));
+  if(new RegExp(d.re,'i').test(t))s+=25;else notes.push(N(false,`Refer to their need: they want to ${d.need}.`));
+  if(/\b(monday|tuesday|wednesday|thursday|friday|tomorrow|next week|\d{1,2}(st|nd|rd|th)?\b|call|meeting|demo|pilot)\b/i.test(t)&&/\?|let me know|would|could|shall|suggest|propose/i.test(t))s+=25;else notes.push(N(false,'Propose a clear next step with a time.'));
+  if(/guarantee|100\s*%|never fail|best in (nigeria|africa|the world)|competitors? (are|is) (bad|terrible|useless)|price goes up tomorrow|today only/i.test(t)){s-=30;notes.push(N(false,'No guarantees, fake deadlines or attacks on competitors: that is unethical selling.'))}
+  if(words(t)>=30)s+=20;else notes.push(N(false,'Write at least a few full sentences.'));
+  if(/\b(regards|thanks|thank you|best wishes|sincerely|cheers)\b/i.test(t))s+=15;else notes.push(N(false,'Sign off politely.'));
+  return{score:s,metric:['email',s>=70?1:0,1]}});
+})();
+/* ===== Sales catalogue and deal maths: shared by the game and the server, so deal values and commission can be re-checked ===== */
+(()=>{const G=AIG;const H=s=>{let h=2166136261;for(const c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0};
+const PACKS=[[/bank|fintech|insurance|payment/i,[['Business current account bundle','per account / year',[180000,240000]],['Merchant payment terminal','per terminal',[120000,150000]],['Payroll banking service','per 50 staff / year',[450000,600000]],['Fraud monitoring add-on','per year',[300000,420000]],['Trade finance advisory','per engagement',[900000,1500000]]]],
+ [/cloud|tech|software|telecom|edtech|design/i,[['Business software licence','per user / year',[48000,72000]],['Managed cloud hosting','per server / year',[600000,900000]],['Data package (business)','per line / year',[96000,144000]],['Premium support plan','per year',[350000,500000]],['Implementation and training','per project',[800000,1400000]]]],
+ [/health|hospital|clinic/i,[['Corporate health plan','per employee / year',[85000,120000]],['Diagnostics package','per employee',[25000,40000]],['Telehealth subscription','per user / year',[30000,48000]],['On-site wellness day','per event',[400000,650000]],['Occupational health review','per site',[700000,1100000]]]],
+ [/consult|real estate|hr|analytics|intelligence|data/i,[['Advisory retainer','per month',[750000,1200000]],['Assessment project','per project',[1500000,2500000]],['Training workshop','per group',[250000,400000]],['Dashboard subscription','per user / year',[60000,90000]],['Strategy review','per engagement',[2000000,3500000]]]],
+ [/logist|shipping|freight|airline|oil|energy|retail|e-commerce/i,[['Delivery contract','per 100 deliveries',[150000,220000]],['Warehouse space','per pallet / month',[12000,18000]],['Fleet tracking','per vehicle / year',[36000,48000]],['Priority service plan','per year',[400000,600000]],['Corporate travel / logistics package','per quarter',[900000,1400000]]]],
+ [/./,[['Standard service package','per year',[200000,300000]],['Premium service package','per year',[450000,650000]],['Add-on support','per year',[100000,160000]],['Training day','per group',[180000,240000]],['Custom project','per project',[900000,1500000]]]]];
+G.scat=(coId,ind)=>{const k=H(coId+'cat');const pack=(PACKS.find(p=>p[0].test(ind||''))||PACKS[PACKS.length-1])[1];
+ return pack.map((p,i)=>({id:'P'+(i+1),n:p[0],unit:p[1],price:Math.round(p[2][0]+((k>>>(i*3))%5)/4*(p[2][1]-p[2][0])),min:i===4?1:i===0?5:1}))};
+/* official deal maths: price × qty, discount within limits, 7.5% VAT, commission at the company rate (accelerated above quota) */
+G.sdeal=(coId,ind,items,disc,approved,level,monthSoFar)=>{const P=G.spol(coId),cat=G.scat(coId,ind);let sub=0;const lines=[];
+ for(const it of items||[]){const p=cat.find(x=>x.id===it.pid);const q=Math.max(0,Math.min(100000,Math.floor(+it.qty||0)));if(!p||!q)return{ok:false,error:'Unknown product or quantity'};sub+=p.price*q;lines.push({pid:p.id,n:p.n,qty:q,price:p.price,amt:p.price*q})}
+ if(!lines.length)return{ok:false,error:'Empty proposal'};
+ const auth=Math.min(P.discFloor,P.discAuth+Math.floor((+level||0)/3)*2),d=Math.max(0,Math.min(100,+disc||0));
+ if(d>P.discFloor)return{ok:false,error:`Discount above the ${P.discFloor}% company maximum`};if(d>auth&&!approved)return{ok:false,error:`Discount above your ${auth}% authority needs manager approval`};
+ const net=Math.round(sub*(1-d/100)),vat=Math.round(net*P.vat/100),total=net+vat;
+ const prior=Math.max(0,+monthSoFar||0),quota=P.quota,base=Math.min(net,Math.max(0,quota-prior)),over=net-base;
+ const commission=Math.round(base*P.rate/100+over*P.rate*P.accel/100);
+ return{ok:true,lines,sub,disc:d,net,vat,total,commission,rate:P.rate,accel:P.accel,quota,auth}};
+})();
+
 export default AIG;

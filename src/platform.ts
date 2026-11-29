@@ -58,6 +58,8 @@ export function installPlatform(user: User) {
   w.__aiVerify = (p: unknown) =>
     fetch('/api/verify', { method: 'POST', body: JSON.stringify(p), credentials: 'same-origin', headers: { 'content-type': 'application/json' } })
       .then(r => (r.ok ? r.json() : null));
+  // Sales deals: the server recomputes value and commission from the company's catalogue and policy.
+  w.__salesDeal = (p: unknown) => api<{ ok: boolean; net?: number; total?: number; commission?: number; error?: string }>('/api/sales/deal', { method: 'POST', body: p });
   // Achievements are stored once on the server; ones it has records for are checked against them first.
   w.__achClaim = (id: string, career: string) => api<{ ok: boolean; source?: string }>('/api/ach/claim', { method: 'POST', body: { id, career } });
   w.__achList = () => api<{ ids: { id: string; at: number; source: string }[] }>('/api/ach');

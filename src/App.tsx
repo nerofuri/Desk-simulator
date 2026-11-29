@@ -67,8 +67,8 @@ function Auth({ onAuthed }: { onAuthed: (u: User, recoveryCode?: string) => void
           <h1>Get hired.<br />Do the job.<br /><em>Build a career.</em></h1>
           <p className="lead">A realistic office simulator. Apply with your CV, get hired on merit, then do real customer, IT, executive, AI training, HR and data work, graded on company policy.</p>
         </div>
-        <div className="auth-careers"><span><i />Customer Care</span><span><i />IT Help Desk</span><span><i />Virtual Assistant</span><span><i />AI Training</span><span><i />Human Resources</span><span><i />Data Analyst</span></div>
-        <div className="auth-stats"><div><b>68</b><span>kinds of real work</span></div><div><b>29</b><span>companies, 6 careers</span></div><div><b>10</b><span>career levels</span></div></div>
+        <div className="auth-careers"><span><i />Customer Care</span><span><i />IT Help Desk</span><span><i />Virtual Assistant</span><span><i />AI Training</span><span><i />Human Resources</span><span><i />Data Analyst</span><span><i />Sales</span></div>
+        <div className="auth-stats"><div><b>84</b><span>kinds of real work</span></div><div><b>29</b><span>companies, 7 careers</span></div><div><b>12</b><span>career levels</span></div></div>
         <div className="auth-desk" aria-hidden="true">
           <div className="bar"><i /><i /><i /><span>Corvane Bank · Help Desk · 10:42</span></div>
           <div className="body">
@@ -156,7 +156,7 @@ function Account({ user, onClose }: { user: User; onClose: () => void }) {
   const [confirm, setConfirm] = useState(''), [msg, setMsg] = useState('');
   const load = () => { api('/api/cv').then(r => setCvs(r.cvs)); api('/api/save/backups').then(r => setBackups(r.backups)); api('/api/usage').then(setUsage); api('/api/record').then(setRec).catch(() => {}); };
   useEffect(load, []);
-  const careers: Record<string, string> = { cs: 'Customer Care', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst' };
+  const careers: Record<string, string> = { cs: 'Customer Care', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst', sa: 'Sales' };
   const [admin, setAdmin] = useState(false);
   return (
     <div className="fixed inset-0 bg-black/60 grid place-items-center p-6" style={{ zIndex: 130 }} onClick={onClose}>

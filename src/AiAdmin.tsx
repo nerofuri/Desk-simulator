@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './platform';
 
 /* AI admin: only shown to accounts listed in ADMIN_EMAILS (the server enforces this too). */
-const CAREERS: Record<string, string> = { cs: 'Customer Support', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst' };
+const CAREERS: Record<string, string> = { cs: 'Customer Support', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst', sa: 'Sales' };
 const KINDS: [string, string][] = [['customer', 'Customer'], ['colleague', 'Coworker'], ['manager', 'Manager'], ['executive', 'Executive'], ['interviewer', 'Interviewer'], ['event', 'Coworker heads-up'], ['taskstory', 'Task context (JSON)'], ['feedback', 'Review comment'], ['iquestion', 'Interview question rewording (JSON)'], ['followup', 'Interview follow-up'], ['coach', 'Practice coach'], ['cv', 'CV reader (JSON)']];
 const SAMPLES: Record<string, { prompt: string; name: string; role: string; ptype: string; facts?: string; task?: string }> = {
   customer: { prompt: 'Conversation so far:\nCUSTOMER: My order ORD-55120 is 6 days late!\nAGENT: I\'m sorry. Let me check it now.\nCUSTOMER:', name: 'Bisi Okafor', role: '', ptype: 'impatient' },

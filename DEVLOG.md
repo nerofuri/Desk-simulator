@@ -147,3 +147,9 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 ## AI provider order (update)
 - Default order is now Workers AI → Gemini → Groq (wrangler.toml `AI_ORDER`, editable without code changes).
 - Workers AI model is now `@cf/google/gemma-4-26b-a4b-it` (free plan; ~3x cheaper per reply than llama-3.1-8b and much stronger). Both reply shapes ({response} and OpenAI-style choices) are handled.
+
+## Sales career (full build)
+- p41 Sales world: 12-level ladder, 3 specialisations (New Business, Account Management, Inside Sales), 10 customer personalities, CRM profiles, 8-stage pipeline, choice-based sales calls (needs/budget/decision maker/timing, objections, ethics flags), proposal builder with per-company catalogue, discount authority and manager approval, market conditions, varied customer names.
+- Deals verified server-side (`/api/sales/deal`, `sales_deals` table) using shared `AIG.sdeal` maths: VAT, discount authority, quota and accelerated commission. Commission paid on payslip.
+- p42 CORP Scenarios: 10 sales events, missions A–E with real-step checks, storylines (rival, biggest deal, lost deal, competition, promotion), Sales Analytics, 9 Sales achievements, Sales recruitment content (preview, guide, onboarding, company and interview questions).
+- Tests: t41 14/14, t42 13/13, tsa 14/14, sales_srv 6/6, ach_srv 9/9, e2e 27/27.

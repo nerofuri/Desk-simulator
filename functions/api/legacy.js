@@ -86,7 +86,7 @@ function policy(co){
 /* ---------- state ---------- */
 const KEY='deskready_v1';
 let S=null,ROOT=null;
-const fresh=c=>({career:c||null,profile:null,rep:{va:0,cs:0,it:0,ai:0,hr:0,da:0},money:0,week:1,job:null,history:[],apps:[],inbox:[],shift:null,last:null,diff:'intermediate',mode:'scheduled'});
+const fresh=c=>({career:c||null,profile:null,rep:{va:0,cs:0,it:0,ai:0,hr:0,da:0,sa:0},money:0,week:1,job:null,history:[],apps:[],inbox:[],shift:null,last:null,diff:'intermediate',mode:'scheduled'});
 function load(){try{const v=localStorage.getItem(KEY);if(v)return JSON.parse(v)}catch(e){}return null}
 function migrate(r){if(!r||typeof r!=='object')return{active:null,saves:{},saved:0};if(r.saves)return r;const c=(r.profile&&r.profile.target)||'cs';r.career=c;return{active:c,saves:{[c]:r},saved:r.saved||0}}
 function save(){try{if(ROOT.active)ROOT.saves[ROOT.active]=S;localStorage.setItem(KEY,JSON.stringify(ROOT))}catch(e){}}
@@ -721,7 +721,7 @@ function IVfinish(){const{a,co,qs,ans}=IV;const right=qs.filter((q,i)=>ans[i]===
 
 /* assessment & training both run a single task inside a large modal */
 let SOLO=null;
-function soloStart(kind,role,type,co,appId,skill){const pol=policy(co);if(kind==='assess'&&!type)type={cs:pick(['cs_angry','cs_chat']),it:'it_net',va:pick(['va_schedule','va_triage']),ai:pick(['ai_classify','ai_eval']),hr:pick(['hr_leave','hr_interview']),da:pick(['da_sql','da_clean'])}[role];const types=TYPES[role].filter(x=>!TT[x].ai||CLOUD.ai);type=type||pick(types.filter(x=>!TT[x].ai));
+function soloStart(kind,role,type,co,appId,skill){const pol=policy(co);if(kind==='assess'&&!type)type={cs:pick(['cs_angry','cs_chat']),it:'it_net',va:pick(['va_schedule','va_triage']),ai:pick(['ai_classify','ai_eval']),hr:pick(['hr_leave','hr_interview']),da:pick(['da_sql','da_clean']),sa:pick(['sa_qualify','sa_objection'])}[role];const types=TYPES[role].filter(x=>!TT[x].ai||CLOUD.ai);type=type||pick(types.filter(x=>!TT[x].ai));
  const ctx={co,pol,tier:co.tier,level:(kind==='assess'&&appId&&RS.assessLevel)?RS.assessLevel(appId,co,role):0,you:S.profile.name,boss:co.ceo,ceo:co.ceo};const g=TT[type].gen(ctx);
  const t={id:uid(),type,...g,st:{},pol,you:S.profile.name,arrive:0,sla:999,status:'progress'};
  SOLO={kind,role,co,t,appId,skill};ACT=t;
@@ -802,7 +802,7 @@ const PERSONAS={
  manager:{t:'Manager'},senior:{t:'Experienced senior colleague',style:'Helpful'},peer:{t:'Teammate',style:'Friendly'},
  hr:{t:'HR business partner',style:'Friendly'},dept:{t:'Unresponsive department',style:'Slow'},exec:{t:'Executive',style:'Demanding'}};
 CORP.world=(j)=>{if(j.world)return j.world;const co=coById(j.co);const nm=()=>person();
- const deptName={it:'Procurement',cs:'Billing Operations',va:'Finance',ai:'Machine Learning',hr:'Operations',da:'Sales'}[j.role];
+ const deptName={it:'Procurement',cs:'Billing Operations',va:'Finance',ai:'Machine Learning',hr:'Operations',da:'Sales',sa:'Finance'}[j.role];
  j.world={chars:[
   {id:'manager',name:co.mgr.name,role:'Your manager',style:co.mgr.style,rel:50,mem:[]},
   {id:'senior',name:nm(),role:j.role==='ai'?'Senior AI evaluator':j.role==='hr'?'Senior HR business partner':j.role==='da'?'Senior data analyst':'Senior '+ROLES[j.role].name.replace('IT Help Desk','IT specialist').toLowerCase(),style:'Helpful',rel:55,mem:[]},

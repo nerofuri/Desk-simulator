@@ -149,7 +149,7 @@ function checkSave(o: any): string | null {
     const j = sv.job;
     if (j != null) {
       if (typeof j !== 'object') return `${k}: job is not an object`;
-      if (j.level != null && !(Number.isInteger(j.level) && j.level >= 0 && j.level <= 9)) return `${k}: impossible job level`;
+      if (j.level != null && !(Number.isInteger(j.level) && j.level >= 0 && j.level <= 11)) return `${k}: impossible job level`;
       if (j.salary != null && !fin(j.salary, 0, 1e9)) return `${k}: impossible salary`;
       if (j.scores != null && (!Array.isArray(j.scores) || j.scores.length > 5000 || j.scores.some((x: unknown) => !fin(x, 0, 100)))) return `${k}: impossible weekly scores`;
     }
@@ -190,7 +190,7 @@ async function restoreBackup({ env, user, url }: Ctx) {
   return json({ ok: true });
 }
 
-const CAREERS = new Set(['cs', 'it', 'va', 'ai', 'hr', 'da']);
+const CAREERS = new Set(['cs', 'it', 'va', 'ai', 'hr', 'da', 'sa']);
 /* ---------- CVs: private R2, validated by magic bytes ---------- */
 /* The original cvs table limited careers with a CHECK. Rebuild it once (keeping every row); careers are validated in code instead. */
 let cvTableOk = false;
@@ -832,7 +832,7 @@ async function logError(env: Env, route: string, e: unknown) {
 }
 
 /* ---------- achievements: unlocked once, server-checked where the server has the records ---------- */
-const ACH_IDS = new Set(['first_shift','first_week','first_promo','senior_pos','dept_mgr','top_pos','year1','year5','tasks10','tasks50','tasks250','no_miss','review90','review97','eotm','cs_star','it_solver','va_excellence','app_master','academy_all','certified','hard_assess','os_adv','first_interview','first_job','prestige','bigleague','multistage','onboarded','project','contest','recognition','triple','mentor_team','perfect_att','acting','bounce','honest','clean_exit','mission','story3','incident','h_turnaround','h_compat','h_script','h_spray','h_discrepancy','h_investigator']);
+const ACH_IDS = new Set(['sa_first','sa_champ','sa_top','sa_neg','sa_ret','sa_million','sa_follow','sa_conv','sa_acct','first_shift','first_week','first_promo','senior_pos','dept_mgr','top_pos','year1','year5','tasks10','tasks50','tasks250','no_miss','review90','review97','eotm','cs_star','it_solver','va_excellence','app_master','academy_all','certified','hard_assess','os_adv','first_interview','first_job','prestige','bigleague','multistage','onboarded','project','contest','recognition','triple','mentor_team','perfect_att','acting','bounce','honest','clean_exit','mission','story3','incident','h_turnaround','h_compat','h_script','h_spray','h_discrepancy','h_investigator']);
 let achReady = false;
 async function ensureAch(env: Env) {
   if (achReady) return;
@@ -882,9 +882,32 @@ async function achClaim({ req, env, user }: Ctx) {
   return json({ ok: true, source });
 }
 
+/* ---------- Sales deals: the server recomputes value and commission from the company catalogue and policy ---------- */
+let salesReady = false;
+async function salesDeal({ req, env, user }: Ctx) {
+  const b = await body<{ id: string; co: string; items: { pid: string; qty: number }[]; disc: number; approved?: boolean; level?: number; month?: number }>(req);
+  if (!b || typeof b.id !== 'string' || !Array.isArray(b.items)) return fail(400, 'Bad deal.');
+  if (limited('deal:' + user!.id, 20)) return fail(429, 'Too many deals at once.');
+  const card = LEGACYV.companyCard(String(b.co || '').slice(0, 8));
+  if (!card) return fail(400, 'Unknown company.');
+  if (!salesReady) { await env.DB.prepare('CREATE TABLE IF NOT EXISTS sales_deals (user_id TEXT NOT NULL, deal_id TEXT NOT NULL, company TEXT NOT NULL, month INTEGER NOT NULL, net INTEGER NOT NULL, total INTEGER NOT NULL, commission INTEGER NOT NULL, discount INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user_id, deal_id))').run(); salesReady = true; }
+  const dealId = String(b.id).slice(0, 60);
+  const have = await env.DB.prepare('SELECT net, total, commission FROM sales_deals WHERE user_id = ? AND deal_id = ?').bind(user!.id, dealId).first<{ net: number; total: number; commission: number }>();
+  if (have) return json({ ok: true, duplicate: true, ...have });
+  const p = await loadPlayer(env, user!.id);
+  const level = p && p.career === 'sa' ? p.level : Math.max(0, Math.min(11, Number(b.level) || 0));
+  const month = Math.max(0, Math.floor(Number(b.month) || 0));
+  const prior = (await env.DB.prepare('SELECT COALESCE(SUM(net),0) s FROM sales_deals WHERE user_id = ? AND company = ? AND month = ?').bind(user!.id, card ? b.co : '', month).first<{ s: number }>())?.s ?? 0;
+  const r = AIG.sdeal(String(b.co), card.ind, b.items.slice(0, 10), Number(b.disc) || 0, !!b.approved, level, prior);
+  if (!r.ok) return json({ ok: false, error: r.error });
+  await env.DB.prepare('INSERT OR IGNORE INTO sales_deals (user_id, deal_id, company, month, net, total, commission, discount, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(user!.id, dealId, String(b.co), month, r.net, r.total, r.commission, r.disc, now()).run();
+  return json({ ok: true, net: r.net, total: r.total, commission: r.commission });
+}
+
 /* ---------- router ---------- */
 type Handler = (c: Ctx) => Promise<Response>;
 const routes: [string, RegExp, Handler, boolean][] = [
+  ['POST', /^\/api\/sales\/deal$/, salesDeal, true],
   ['GET', /^\/api\/ach$/, achList, true],
   ['POST', /^\/api\/ach\/claim$/, achClaim, true],
   ['POST', /^\/api\/auth\/register$/, register, false],
