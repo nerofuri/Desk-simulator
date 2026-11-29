@@ -23,15 +23,15 @@ function AiTest() {
       const r = await fetch('/api/ai/ping', { credentials: 'same-origin', signal: AbortSignal.timeout(45_000) });
       const j = await r.json().catch(() => ({ error: `The server replied with an error (${r.status}).` }));
       setSt(r.ok ? j : { ok: false, limited: r.status === 429, error: j.error || `Error ${r.status}` });
-    } catch (e) { setSt({ ok: false, error: /timeout|abort/i.test(String((e as Error)?.name || e)) ? 'The server took more than 45 seconds to answer.' : 'Could not reach the server.' }); }
+    } catch (e) { setSt({ ok: false, error: /timeout|abort/i.test(String((e as Error)?.name || e)) ? 'Cloudflare AI took more than 45 seconds to answer.' : 'Could not reach the server.' }); }
   };
   return (
     <div className="ai-test">
-      <div className="ai-test-row"><div><b>Test the AI</b><span>Sends one short test question and shows which AI answered.</span></div>
+      <div className="ai-test-row"><div><b>Test the AI</b><span>Sends one short test question to the game's Cloudflare AI.</span></div>
         <button type="button" className="btn-ghost" onClick={run} disabled={st?.busy}>{st?.busy ? 'Testing…' : 'Run test'}</button></div>
       {st && !st.busy && (st.ok
-        ? <div className="ai-test-out ok"><p><b>✓ Answered by {st.provider}</b> in {((st.ms || 0) / 1000).toFixed(1)}s</p><p className="q">“{st.sample}”</p>{st.skipped && st.skipped.length > 0 && <p className="skip">Skipped first: {st.skipped.join(' · ')}</p>}</div>
-        : <div className="ai-test-out bad"><p><b>{st.limited ? 'Test limit reached' : '✗ No AI answered'}</b></p><p className="skip">{st.error}</p></div>)}
+        ? <div className="ai-test-out ok"><p><b>✓ Cloudflare AI answered</b> in {((st.ms || 0) / 1000).toFixed(1)}s</p><p className="q">“{st.sample}”</p></div>
+        : <div className="ai-test-out bad"><p><b>{st.limited ? 'Test limit reached' : '✗ Cloudflare AI did not answer'}</b></p><p className="skip">{st.error}</p></div>)}
     </div>
   );
 }

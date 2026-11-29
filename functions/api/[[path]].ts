@@ -325,7 +325,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
   const providers: Record<string, () => Promise<{ text: string; provider: string } | null>> = {
     // Cloudflare Workers AI: runs next to the game, no outside key. Free up to 10,000 neurons a day.
     workers: async () => {
-      if (!env.AI) return null;
+      if (!env.AI) throw new Error("Workers AI is not connected (the AI binding is missing in Cloudflare)");
       const out: any = await Promise.race([
         env.AI.run(cfModel as any, { messages, max_tokens } as any),
         new Promise((_, rej) => setTimeout(() => rej(new Error('timed out after 15s')), 15_000)),
@@ -352,7 +352,8 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
     },
   };
   const names: Record<string, string> = { workers: 'Workers AI', gemini: 'Gemini', groq: 'Groq' };
-  const order = String(st.order || env.AI_ORDER || 'workers').split(',').map(x => x.trim().toLowerCase()).filter(x => providers[x]);
+  // The game uses Cloudflare Workers AI only; if it fails the game falls back to its built-in lines.
+  const order = ['workers'];
   for (const p of order) {
     try { const r = await providers[p](); if (r) return { ...r, errors }; }
     catch (e) { errors.push(names[p] + ': ' + String((e as Error).message || e).split('\n')[0]); }
@@ -581,7 +582,7 @@ async function aiPing({ env, req }: Ctx) {
   const used = await env.DB.prepare("SELECT calls FROM ai_usage WHERE user_id = 'public-ping' AND day = ?").bind(d).first<{ calls: number }>();
   if ((used?.calls ?? 0) >= 150) return fail(429, 'The public AI test has reached today\'s limit. Log in and use Settings → Test AI connection.');
   await env.DB.prepare("INSERT INTO ai_usage (user_id, day, calls) VALUES ('public-ping', ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1").bind(d).run();
-  const configured = { order: String(env.AI_ORDER || 'workers'), workersAI: !!env.AI, gemini: !!env.GEMINI_API_KEY, groq: !!env.GROQ_API_KEY };
+  const configured = { provider: 'Cloudflare Workers AI', connected: !!env.AI };
   const t0 = now();
   try {
     const { mods } = await loadModules(env);
