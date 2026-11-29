@@ -279,6 +279,24 @@ async function openAICompat(url: string, key: string, model: string, messages: u
   const j = await r.json() as { choices?: { message?: { content?: string } }[] };
   return String(j.choices?.[0]?.message?.content ?? '').trim();
 }
+/* Google Gemini through its own API. Thinking is switched off (it eats the reply budget); if a model refuses that, retry without it. */
+async function geminiNative(key: string, model: string, messages: { role: string; content: string }[], max_tokens: number): Promise<string> {
+  const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+  const contents = messages.filter(m => m.role !== 'system').map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: String(m.content) }] }));
+  const send = (thinkOff: boolean) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify({ ...(sys ? { systemInstruction: { parts: [{ text: sys }] } } : {}), contents,
+      generationConfig: { maxOutputTokens: Math.max(max_tokens * 4, 1024), temperature: 0.8, ...(thinkOff ? { thinkingConfig: { thinkingBudget: 0 } } : {}) } }),
+  }).catch(e => { throw new Error(/abort|timeout/i.test(String((e as Error)?.name || e)) ? 'timed out after 15s' : 'unreachable'); });
+  let r = await send(true);
+  if (r.status === 400) r = await send(false);
+  const j: any = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(`${r.status} ${String(j?.error?.message || j?.error?.status || '').slice(0, 160)}`.trim());
+  const c = j?.candidates?.[0];
+  const t = (c?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('').trim();
+  if (!t) throw new Error('empty reply' + (c?.finishReason ? ' (' + c.finishReason + ')' : j?.promptFeedback?.blockReason ? ' (blocked: ' + j.promptFeedback.blockReason + ')' : ''));
+  return t;
+}
 async function runModel(env: Env, messages: unknown[], max_tokens: number): Promise<string> { return (await runModelInfo(env, messages, max_tokens)).text; }
 /* ---------- AI brain storage: versioned modules, admin settings, usage and failure logs ---------- */
 let aiTablesReady = false;
@@ -319,7 +337,7 @@ async function logAiFailure(env: Env, kind: string, career: string, provider: st
   } catch { /* ignore */ }
 }
 
-async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): Promise<{ text: string; provider: string; errors: string[] }> {
+async function runModelInfo(env: Env, messages: unknown[], max_tokens: number, only?: string): Promise<{ text: string; provider: string; errors: string[] }> {
   const errors: string[] = [];
   const st = await aiSettings(env);
   const cfModel = st.cf_model || env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it';
@@ -354,12 +372,14 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
       throw new Error(why.join(' | '));
     },
     gemini: async () => {
-      if (!env.GEMINI_API_KEY) return null;
-      const m = st.gemini_model || env.GEMINI_MODEL || 'gemini-flash-latest';
-      // Gemini Flash "thinks" first and that counts against max_tokens: switch it off and allow more room
-      const t = await openAICompat('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', env.GEMINI_API_KEY, m, messages, Math.max(max_tokens * 4, 1024), { reasoning_effort: 'none' });
-      if (!t) throw new Error('returned an empty reply');
-      return { text: t, provider: 'Google Gemini · ' + m };
+      if (!env.GEMINI_API_KEY) throw new Error('no GEMINI_API_KEY secret found');
+      const models = [st.gemini_model || env.GEMINI_MODEL || 'gemini-flash-latest', 'gemini-2.5-flash-lite'].filter((m, i, a) => a.indexOf(m) === i);
+      const why: string[] = [];
+      for (const m of models) {
+        try { return { text: await geminiNative(env.GEMINI_API_KEY, m, messages as any, max_tokens), provider: 'Google Gemini · ' + m }; }
+        catch (e) { why.push(m + ': ' + String((e as Error).message || e)); }
+      }
+      throw new Error(why.join(' | '));
     },
     groq: async () => {
       if (!env.GROQ_API_KEY) return null;
@@ -370,8 +390,8 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number): 
     },
   };
   const names: Record<string, string> = { workers: 'Workers AI', gemini: 'Gemini', groq: 'Groq' };
-  // The game uses Cloudflare Workers AI only; if it fails the game falls back to its built-in lines.
-  const order = ['workers'];
+  // Cloudflare Workers AI first, then Google Gemini; if both fail the game uses its built-in lines.
+  const order = only ? [only] : ['workers', 'gemini'];
   for (const p of order) {
     try { const r = await providers[p](); if (r) return { ...r, errors }; }
     catch (e) { errors.push(names[p] + ': ' + String((e as Error).message || e).split('\n')[0]); }
@@ -600,13 +620,16 @@ async function aiPing({ env, req }: Ctx) {
   const used = await env.DB.prepare("SELECT calls FROM ai_usage WHERE user_id = 'public-ping' AND day = ?").bind(d).first<{ calls: number }>();
   if ((used?.calls ?? 0) >= 150) return fail(429, 'The public AI test has reached today\'s limit. Log in and use Settings → Test AI connection.');
   await env.DB.prepare("INSERT INTO ai_usage (user_id, day, calls) VALUES ('public-ping', ?, 1) ON CONFLICT(user_id, day) DO UPDATE SET calls = calls + 1").bind(d).run();
-  const configured = { provider: 'Cloudflare Workers AI', connected: !!env.AI };
-  const t0 = now();
-  try {
-    const { mods } = await loadModules(env);
-    const r = await runModelInfo(env, [{ role: 'system', content: buildSystem(mods, { kind: 'customer', career: 'cs', char: { name: 'Bisi Okafor', persona: 'busy small-business owner' } }, LEGACYV.companyCard('c3'), false) }, { role: 'user', content: 'Your order ORD-10421 is two days late. Write your first chat message to the support agent in one or two sentences, keeping the order number exactly.' }], 120);
-    return json({ ok: true, provider: r.provider, sample: r.text.slice(0, 300), ms: now() - t0, configured, skipped: r.errors.map(e => e.replace(/key=[^&\s]+/g, 'key=…').slice(0, 160)) });
-  } catch (e) { return json({ ok: false, error: String((e as Error).message || e).split('\n')[0].replace(/key=[^&\s]+/g, 'key=…').slice(0, 200), configured, ms: now() - t0 }); }
+  const configured = { workers: !!env.AI, gemini: !!env.GEMINI_API_KEY };
+  const { mods } = await loadModules(env);
+  const msgs = [{ role: 'system', content: buildSystem(mods, { kind: 'customer', career: 'cs', char: { name: 'Bisi Okafor', persona: 'busy small-business owner' } }, LEGACYV.companyCard('c3'), false) }, { role: 'user', content: 'Your order ORD-10421 is two days late. Write your first chat message to the support agent in one or two sentences, keeping the order number exactly.' }];
+  const one = async (p: string, label: string) => {
+    const t0 = now();
+    try { const r = await runModelInfo(env, msgs, 120, p); return { name: label, ok: true, provider: r.provider, sample: r.text.slice(0, 300), ms: now() - t0 }; }
+    catch (e) { return { name: label, ok: false, error: String((e as Error).message || e).replace(/^(Workers AI|Gemini): /, '').replace(/key=[^&\s]+/g, 'key=…').slice(0, 260), ms: now() - t0 }; }
+  };
+  const results = await Promise.all([one('workers', 'Cloudflare AI'), one('gemini', 'Google Gemini')]);
+  return json({ ok: results.some(r => r.ok), results, configured });
 }
 
 /* ---------- AI admin (only for ADMIN_EMAILS) ---------- */

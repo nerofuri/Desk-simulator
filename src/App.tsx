@@ -16,22 +16,24 @@ export default function App() {
 }
 
 function AiTest() {
-  const [st, setSt] = useState<{ busy?: boolean; ok?: boolean; limited?: boolean; provider?: string; sample?: string; ms?: number; skipped?: string[]; error?: string } | null>(null);
+  const [st, setSt] = useState<{ busy?: boolean; ok?: boolean; limited?: boolean; provider?: string; sample?: string; ms?: number; skipped?: string[]; error?: string; results?: any[] } | null>(null);
   const run = async () => {
     setSt({ busy: true });
     try {
       const r = await fetch('/api/ai/ping', { credentials: 'same-origin', signal: AbortSignal.timeout(45_000) });
       const j = await r.json().catch(() => ({ error: `The server replied with an error (${r.status}).` }));
       setSt(r.ok ? j : { ok: false, limited: r.status === 429, error: j.error || `Error ${r.status}` });
-    } catch (e) { setSt({ ok: false, error: /timeout|abort/i.test(String((e as Error)?.name || e)) ? 'Cloudflare AI took more than 45 seconds to answer.' : 'Could not reach the server.' }); }
+    } catch (e) { setSt({ ok: false, error: /timeout|abort/i.test(String((e as Error)?.name || e)) ? 'The server took more than 45 seconds to answer.' : 'Could not reach the server.' }); }
   };
   return (
     <div className="ai-test">
-      <div className="ai-test-row"><div><b>Test the AI</b><span>Sends one short test question to the game's Cloudflare AI.</span></div>
+      <div className="ai-test-row"><div><b>Test the AI</b><span>Sends one short test question to Cloudflare AI and Google Gemini.</span></div>
         <button type="button" className="btn-ghost" onClick={run} disabled={st?.busy}>{st?.busy ? 'Testing…' : 'Run test'}</button></div>
-      {st && !st.busy && (st.ok
-        ? <div className="ai-test-out ok"><p><b>✓ Cloudflare AI answered</b> in {((st.ms || 0) / 1000).toFixed(1)}s</p><p className="q">“{st.sample}”</p></div>
-        : <div className="ai-test-out bad"><p><b>{st.limited ? 'Test limit reached' : '✗ Cloudflare AI did not answer'}</b></p><p className="skip">{st.error}</p></div>)}
+      {st && !st.busy && (st.results
+        ? st.results.map((r: any) => r.ok
+          ? <div key={r.name} className="ai-test-out ok"><p><b>✓ {r.name} answered</b> in {((r.ms || 0) / 1000).toFixed(1)}s</p><p className="q">“{r.sample}”</p></div>
+          : <div key={r.name} className="ai-test-out bad"><p><b>✗ {r.name} did not answer</b></p><p className="skip">{r.error}</p></div>)
+        : <div className="ai-test-out bad"><p><b>{st.limited ? 'Test limit reached' : '✗ The test could not run'}</b></p><p className="skip">{st.error}</p></div>)}
     </div>
   );
 }
