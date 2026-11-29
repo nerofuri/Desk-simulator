@@ -706,7 +706,7 @@ function IVrender(){const{co,qs,i}=IV;
 async function IVai(skip){const txt=skip?'':($('#ivtext')||{}).value||'';if(skip||txt.trim().length<20){IV.ai=0;IV.aiFb=skip?'Question skipped.':'Answer too short to assess.';IVrender();return}
  $('#iverr').textContent='The interviewer is considering your answer…';
  const g=CORP.rubric(IV.rub,txt);IV.ai=g.score;IV.aiFb=g.fb;
- const llm=await CORP.llm(`You are ${IV.co.mgr.name}, a ${IV.co.mgr.style.toLowerCase()} hiring manager. A candidate answered "${IV.q5}" with: """${txt.slice(0,1200)}""". Our scoring panel gave ${g.score}/10; strengths: ${g.hit.join(', ')||'none'}; missing: ${g.miss.join(', ')||'nothing'}. Write 1-2 sentences of spoken feedback to the candidate in second person that matches that score exactly. Do not mention a number. Reply with only the feedback.`);const fb=CORP.cleanLine(llm,null,400);if(fb)IV.aiFb=fb;
+ const llm=await CORP.llm(`You are ${IV.co.mgr.name}, a ${IV.co.mgr.style.toLowerCase()} hiring manager. A candidate answered "${IV.q5}" with: """${txt.slice(0,1200)}""". Our scoring panel gave ${g.score}/10; strengths: ${g.hit.join(', ')||'none'}; missing: ${g.miss.join(', ')||'nothing'}. Write 1-2 sentences of spoken feedback to the candidate in second person that matches that score exactly. Do not mention a number. Reply with only the feedback.`,{ctx:{kind:'interviewer',career:S.career,co:IV.co.id,char:{name:IV.co.mgr.name,role:'Hiring manager',style:IV.co.mgr.style}}});const fb=CORP.cleanLine(llm,null,400);if(fb)IV.aiFb=fb;
  IVrender()}
 function IVfinish(){const{a,co,qs,ans}=IV;const right=qs.filter((q,i)=>ans[i]===q.a).length;const pts=right+(IV.open?(IV.ai||0)/10:0);
  const tier=co.tier,need=tier>=4?(IV.open?3.6:4):3;const pass=pts>=need;a.interview=Math.round(pts/(qs.length+(IV.open?1:0))*100);
@@ -1284,7 +1284,9 @@ function verifyLegacy(type,seed,ctx,answers,st){if(!LEGACY.includes(type))return
  const t={id:'v',type,...g,st:(st&&typeof st==='object')?JSON.parse(JSON.stringify(st)):{},pol:c.pol,you:c.you,arrive:540,sla:TT[type].sla||120};
  const r2=Math.random;Math.random=SEEDRNG(seed+'g');let r;try{r=TT[type].grade(t,answers||{})}catch(e){return null}finally{Math.random=r2}
  return{score:Math.max(0,Math.min(100,Math.round(r.score))),role:TT[type].role}}
-return{verifyLegacy,LEGACY};
+/* company card for the AI, built from the game's own data (never from the player) */
+function companyCard(id){const co=coById(String(id||''));if(!co)return null;return{name:co.name,ind:co.ind,city:co.city,tier:co.tier,size:co.size,culture:co.culture,hours:co.hours,mgr:co.mgr&&co.mgr.name,mgrStyle:co.mgr&&co.mgr.style,ceo:co.ceo,tag:co.tag||''}}
+return{verifyLegacy,LEGACY,companyCard};
 
 })();
 

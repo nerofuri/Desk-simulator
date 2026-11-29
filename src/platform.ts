@@ -3,7 +3,7 @@
  * persistence, identity and AI. Here those calls are backed by our own
  * Cloudflare API, so the same engine runs on Cloudflare Pages.
  */
-export type User = { id: string; email: string; name: string };
+export type User = { id: string; email: string; name: string; admin?: boolean };
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown; raw?: BodyInit; headers?: Record<string, string> } = {}): Promise<T> {
   const res = await fetch(path, {
@@ -33,13 +33,14 @@ export function installPlatform(user: User) {
 
   const flatten = (p: unknown) => (typeof p === 'string' ? p : Array.isArray(p) ? p.map((m: any) => `${m.role}: ${m.content}`).join('\n') : String(p));
   const sample = Object.assign(
-    async (prompt: unknown, opts: { cache?: boolean } = {}) => {
-      const r = await api<{ text: string }>('/api/ai', { method: 'POST', body: { prompt: flatten(prompt), cache: opts.cache } });
+    // ctx tells the server who is speaking (customer, colleague, interviewer…), so it sends the model only the knowledge it needs
+    async (prompt: unknown, opts: { cache?: boolean; ctx?: unknown } = {}) => {
+      const r = await api<{ text: string }>('/api/ai', { method: 'POST', body: { prompt: flatten(prompt), cache: opts.cache, ctx: opts.ctx } });
       return { text: r.text, truncated: false };
     },
     {
-      json: async (prompt: unknown, opts: { cache?: boolean } = {}) => {
-        const r = await api<{ value: unknown }>('/api/ai', { method: 'POST', body: { prompt: flatten(prompt), json: true, cache: opts.cache } });
+      json: async (prompt: unknown, opts: { cache?: boolean; ctx?: unknown } = {}) => {
+        const r = await api<{ value: unknown }>('/api/ai', { method: 'POST', body: { prompt: flatten(prompt), json: true, cache: opts.cache, ctx: opts.ctx } });
         return r.value;
       },
     }

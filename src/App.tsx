@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, installPlatform, type User } from './platform';
 import './auth.css';
+import AiAdmin from './AiAdmin';
 
 type Mode = 'login' | 'register' | 'recover';
 
@@ -152,7 +153,8 @@ function Account({ user, onClose }: { user: User; onClose: () => void }) {
   const [confirm, setConfirm] = useState(''), [msg, setMsg] = useState('');
   const load = () => { api('/api/cv').then(r => setCvs(r.cvs)); api('/api/save/backups').then(r => setBackups(r.backups)); api('/api/usage').then(setUsage); api('/api/record').then(setRec).catch(() => {}); };
   useEffect(load, []);
-  const careers: Record<string, string> = { cs: 'Customer Care', it: 'IT Help Desk', va: 'Virtual Assistant' };
+  const careers: Record<string, string> = { cs: 'Customer Care', it: 'IT Help Desk', va: 'Virtual Assistant', ai: 'AI Training', hr: 'Human Resources', da: 'Data Analyst' };
+  const [admin, setAdmin] = useState(false);
   return (
     <div className="fixed inset-0 bg-black/60 grid place-items-center p-6" style={{ zIndex: 130 }} onClick={onClose}>
       <div className="bg-white rounded-2xl p-7 w-full max-w-lg max-h-[90vh] overflow-auto" onClick={e => e.stopPropagation()}>
@@ -166,6 +168,8 @@ function Account({ user, onClose }: { user: User; onClose: () => void }) {
         {cvs.length ? cvs.map(c => <div key={c.career} className="flex justify-between items-center py-2 border-b text-sm"><span>{careers[c.career]}: {c.filename} ({Math.round(c.size / 1024)} KB)</span><span className="flex gap-2"><a href={`/api/cv/${c.career}`} className="underline">Download</a><button onClick={() => api(`/api/cv/${c.career}`, { method: 'DELETE' }).then(load)} className="text-red-700 underline bg-transparent border-0">Delete</button></span></div>) : <p className="text-sm text-neutral-500">No CVs uploaded.</p>}
         <h3 className="font-display mt-6 mb-2">Save backups</h3>
         {backups.length ? backups.map(b => <div key={b.id} className="flex justify-between py-2 border-b text-sm"><span>{new Date(b.saved_at).toLocaleString()}</span><button onClick={() => api(`/api/save/backups/${b.id}/restore`, { method: 'POST', body: {} }).then(() => location.reload())} className="underline bg-transparent border-0">Restore</button></div>) : <p className="text-sm text-neutral-500">Backups appear as you play.</p>}
+        {(user as any).admin && <><h3 className="font-display mt-6 mb-2">Administration</h3><button onClick={() => setAdmin(true)} className="rounded-lg border px-4 py-2 font-semibold">AI admin</button></>}
+        {admin && <AiAdmin onClose={() => setAdmin(false)} />}
         <div className="flex gap-2 mt-6"><button onClick={() => api('/api/auth/logout', { method: 'POST', body: {} }).then(() => location.reload())} className="rounded-lg bg-ink text-white px-4 py-2 font-semibold">Log out</button></div>
         <h3 className="font-display mt-8 mb-2 text-red-700">Delete account</h3>
         <p className="text-sm text-neutral-600 m-0">Permanently deletes your account, every save, backup and stored CV.</p>
