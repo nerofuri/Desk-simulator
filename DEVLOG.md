@@ -97,3 +97,14 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 - Data work: data cleaning, SQL, statistics, chart choice and misleading charts, insight write-ups, dashboard QA, A/B tests, summary tables, KPI pack. Apps: SQL Workbench, Data Prep, Charts & Dashboards, Statistics, Data Standards.
 - Two-way-choice tasks are scored with a correction for guessing.
 - Migration 0004: task_scores, cvs without the career CHECK (both also applied automatically by the API).
+
+## Logos, full server re-grading, variety, save checks, voice fallback
+- Custom logos for all 29 companies (bespoke mark + wordmark lockup; letterhead on offers and onboarding). KoraPay renamed Ledgerline Pay (a real company has a similar name).
+- scripts/fetch_logos.py: builds alternative logos from permissively licensed icon sets (brand-logo sets excluded), with attribution.json and a preview gallery.
+- Original careers' tasks are generated from a recorded seed; the server runs a headless copy of their task code (functions/api/legacy.js, built from dr/p*.js) and re-grades them. Not verifiable: live AI chats, and cs_cancel / cs_vip (built from the player's customer history).
+- Weekly reviews: the server substitutes its own grade for every re-graded task (keeping the game's lateness penalty), recomputes the week and stores that figure. It rejects only impossible submissions.
+- Saves: rejected only for impossible content (unknown career, wrong types, impossible money/level/scores). Never rewritten.
+- Variety: 6 more support emails, 5 more angry-customer chats, 3 more cancellation reasons, 4 more access requests, 6 more time zones, rebuilt flight rebooking.
+- Cross-department tasks: cs_botfix (AI bot misled a customer), it_newhire (HR new-starter access), va_brief (board line from the analytics pack).
+- HR and Data Analyst academies now 11 lessons each; first-use tips and Help Centre pages for all newer apps.
+- /api/tts: server voice for call clips (Workers AI), only for real clips rebuilt from the seed, quota-counted and cached in R2.

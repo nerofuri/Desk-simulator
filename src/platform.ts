@@ -57,6 +57,10 @@ export function installPlatform(user: User) {
   w.__aiVerify = (p: unknown) =>
     fetch('/api/verify', { method: 'POST', body: JSON.stringify(p), credentials: 'same-origin', headers: { 'content-type': 'application/json' } })
       .then(r => (r.ok ? r.json() : null));
+  // Server voice for call clips when the device has no built-in speech voice.
+  w.__tts = (p: unknown) =>
+    fetch('/api/tts', { method: 'POST', body: JSON.stringify(p), credentials: 'same-origin', headers: { 'content-type': 'application/json' } })
+      .then(r => (r.ok ? r.blob() : null)).then(b => (b ? URL.createObjectURL(b) : null));
   w.__onRecord = (r: unknown) => {
     fetch('/api/record', { method: 'POST', body: JSON.stringify(r), credentials: 'same-origin', headers: { 'content-type': 'application/json' } }).catch(() => {});
   };

@@ -480,3 +480,7 @@ table th{font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:va
 .aihint{margin:8px 0}p.ok{color:#15803d}p.bad{color:#b91c1c}
 @media(max-width:760px){.cmpgrid{grid-template-columns:1fr}}
 
+.lockup{display:inline-flex;align-items:center;gap:calc(var(--lk) * .28);line-height:1}.lockup .lkw{font-size:calc(var(--lk) * .5);white-space:nowrap}.lockup .lkw b{font-weight:inherit}
+.brandmark{flex:none}
+
+.letterhead{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;margin-bottom:12px;border-bottom:2px solid var(--line)}
