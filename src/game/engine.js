@@ -2542,7 +2542,7 @@ function dashHTML(){const sh=S.shift,j=S.job,co=coById(sh.co),W=CORP.world(j),r=
  const done=sh.tasks.filter(t=>t.done),open=sh.tasks.filter(t=>t.status!=='queued'&&!t.done).sort((a,b)=>a.arrive+a.sla-b.arrive-b.sla),incoming=sh.tasks.filter(t=>t.status==='queued').length;
  const q=done.length?Math.round(avg(done.map(t=>t.done.raw))):null,sla=done.length?Math.round(done.filter(t=>!t.done.breached).length/done.length*100):null;
  const mails=CORP.mailbox(j).filter(m=>m.week===S.week&&m.arrived&&m.folder==='Inbox');const unread=mails.filter(m=>!m.read).length;
- const meets=(sh.meetings||[]);const nextM=meets.find(m=>m.state==='live')||meets.find(m=>m.state==='scheduled');const upcoming=meets.filter(m=>m.state==='scheduled').length;
+ const meets=(sh.meetings||[]).slice().sort((a,b)=>a.at-b.at);const nextM=meets.find(m=>m.state==='live')||meets.find(m=>m.state==='scheduled');const upcoming=meets.filter(m=>m.state==='scheduled').length;
  const urgent=open.filter(t=>prioOf(t)[1]==='bad').length;
  const K={cs:[kpiCard(ICONS.desk,'blue',open.length,'Open customer cases',urgent?`${urgent} urgent`:`${incoming} incoming`,'app:desk'),kpiCard('<path d="M13 3l3 6 6 .9-4.5 4.3 1.1 6.3L13 17.6 7.4 20.5l1.1-6.3L4 9.9 10 9z"/>','amber',q==null?'–':(q/20).toFixed(1),'CSAT estimate','out of 5','app:stats')],
   it:[kpiCard(ICONS.desk,'red',open.length,'Open incidents',urgent?`${urgent} at risk`:`${incoming} incoming`,'app:desk'),kpiCard('<path d="M4 14l5 5L22 6"/>','green',sla==null?'–':sla+'%','SLA compliance','target 90%','app:stats')],
