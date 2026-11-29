@@ -8,7 +8,7 @@ import { hashPassword, randomToken, recoveryCode, safeEqual, sha256 } from '../l
 import AIG from './aigen.js';
 // @ts-ignore: generated headless copy of the original careers' task code (built from dr/p*.js)
 import LEGACYV from './legacy.js';
-import { DEFAULT_MODULES, CAREER_NAMES, EVAL_TESTS, PERSONALITIES, buildSystem, validateReply, validateCv, validateStory, validateQuestion, numbersOk, similar, runCheck, type Ctx as AiCtx } from './brain';
+import { DEFAULT_MODULES, CAREER_NAMES, EVAL_TESTS, PERSONALITIES, buildSystem, validateReply, validateCv, validateStory, validateQuestion, validateCQuestion, numbersOk, similar, runCheck, type Ctx as AiCtx } from './brain';
 
 interface Env {
   DB: D1Database;
@@ -433,7 +433,7 @@ async function playerRecord(env: Env, userId: string, p: Player): Promise<string
     return r.length ? `last ${r.length} weekly review scores at this company, oldest first: ${r.map(x => x.score).join(', ')}` : 'no weekly reviews at this company yet (new starter)';
   } catch { return ''; }
 }
-const AI_KINDS = /^(customer|colleague|manager|executive|interviewer|cv|test|taskstory|event|feedback|iquestion|followup|coach)$/;
+const AI_KINDS = /^(customer|colleague|manager|executive|interviewer|cv|test|taskstory|event|feedback|iquestion|cquestion|followup|coach)$/;
 const CHAR_KINDS = new Set(['customer', 'colleague', 'manager', 'executive', 'event']);
 
 async function ai({ req, env, user, ctx }: Ctx) {
@@ -452,7 +452,7 @@ async function ai({ req, env, user, ctx }: Ctx) {
   const c: AiCtx = (b.ctx && typeof b.ctx === 'object') ? { ...b.ctx } : {};
   delete (c as any).record; delete (c as any).earlier; delete (c as any).avoid; // server-only fields
   const kind = AI_KINDS.test(String(c.kind)) ? String(c.kind) : (b.json ? 'cv' : '');
-  const isJson = !!b.json || kind === 'taskstory' || kind === 'iquestion';
+  const isJson = !!b.json || ['taskstory', 'iquestion', 'cquestion'].includes(kind);
   // the player's real career, company, level and title come from their saved game, not from the browser
   const p = await loadPlayer(env, user!.id);
   let career = CAREER_NAMES[String(c.career)] ? String(c.career) : '';
@@ -489,6 +489,7 @@ async function ai({ req, env, user, ctx }: Ctx) {
       try { value = JSON.parse(m ? m[0] : text); } catch { return reject('invalid JSON', 502); }
       if (kind === 'taskstory') { const v = validateStory(value, String(c.task || '')); if (!v.ok) return reject(v.reason || 'invalid'); value = v.value; }
       else if (kind === 'iquestion') { const v = validateQuestion(value, String(c.facts || '')); if (!v.ok) return reject(v.reason || 'invalid'); value = v.value; }
+      else if (kind === 'cquestion') { const v = validateCQuestion(value, String(c.facts || '')); if (!v.ok) return reject(v.reason || 'invalid'); value = v.value; }
       else { const v = validateCv(value); if (!v.ok) return reject(v.reason || 'invalid', 502); }
     } else {
       const v = validateReply(kind, text);
@@ -788,7 +789,7 @@ async function adminTry({ req, env, user }: Ctx) {
   const { mods } = await loadModules(env);
   const base: AiCtx = b.ctx || {};
   const kind = AI_KINDS.test(String(base.kind)) ? String(base.kind) : '';
-  const isJson = kind === 'cv' || kind === 'taskstory' || kind === 'iquestion';
+  const isJson = ['cv', 'taskstory', 'iquestion', 'cquestion'].includes(kind);
   const tier = Number(b.tier) >= 1 && Number(b.tier) <= 5 ? Number(b.tier) : 0;
   const careers = b.allCareers ? Object.keys(CAREER_NAMES) : [String(base.career || '')];
   const provs: (string | undefined)[] = b.provider === 'both' ? ['workers', 'gemini'] : b.provider === 'workers' || b.provider === 'gemini' ? [b.provider] : [undefined];
@@ -809,6 +810,7 @@ async function adminTry({ req, env, user }: Ctx) {
         if (v === undefined) rejected = 'invalid JSON';
         else if (kind === 'taskstory') { const x = validateStory(v, String(c.task || '')); if (x.ok) shown = x.value; else rejected = x.reason || 'invalid'; }
         else if (kind === 'iquestion') { const x = validateQuestion(v, String(c.facts || '')); if (x.ok) shown = x.value; else rejected = x.reason || 'invalid'; }
+        else if (kind === 'cquestion') { const x = validateCQuestion(v, String(c.facts || '')); if (x.ok) shown = x.value; else rejected = x.reason || 'invalid'; }
         else { const x = validateCv(v); if (x.ok) shown = v; else rejected = x.reason || 'invalid'; }
       } else {
         const v = validateReply(kind, r.text);

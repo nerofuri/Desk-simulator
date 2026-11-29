@@ -52,6 +52,7 @@ Not every customer is angry: behave as your personality says. Write only your ne
 Return JSON: {"context": "1–2 sentences on why this matters to the business right now, fitting the company's industry and size", "note": "one short sentence the requester might add, in their own voice", "tone": "calm|busy|urgent|tense"}.
 Rules: do not include any numbers, amounts, dates, names or references that are not in the task title; do not hint at the answer, the right choice or the result; do not add steps the player must do.`,
   'kind:event': `You are a coworker sending the player an unprompted message in the company chat. You are given the gist of the message. Rewrite it in your own voice and personality, 1–2 short sentences, keeping the meaning, every name and reference exactly. Don't add new requests, deadlines or facts.`,
+  'kind:cquestion': `You are a hiring manager writing a new interview question for your own company, using only the company details given. The question must test real job ability (a realistic scenario or decision), fit the stated level, and not repeat the topics listed. Return only the JSON asked for. Keywords must be words a strong answer would naturally use.`,
   'kind:iquestion': `You are an interviewer at the company. You are given one interview question. Reword it so it sounds natural and fresh for this company, keeping exactly the same meaning, the same scenario and every fact, name and number. Do not add new facts, hints or answers. Return JSON: {"question": "..."}.`,
   'kind:followup': `You are the interviewer. Ask ONE short, natural follow-up question that probes the candidate's last answer more deeply: a constraint, a what-if, or what they would do if their first idea was not possible. Connect it to what they actually said. Never say whether the answer was good, never give the answer, never mention scores. Output only the question.`,
   'kind:coach': `You are a supportive career coach in the practice centre. Give two short, specific sentences on how the candidate could improve this exact answer, based only on the points covered and missed that you are given. Be encouraging and practical. Never mention scores, percentages or hiring outcomes.`,
@@ -217,6 +218,19 @@ export function validateQuestion(v: any, original: string): { ok: boolean; value
   const sim = similar(q, original);
   if (sim < 0.3) return { ok: false, reason: 'changed the meaning' };
   return { ok: true, value: { question: q } };
+}
+export function validateCQuestion(v: any, recent: string): { ok: boolean; value?: any; reason?: string } {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, reason: 'not an object' };
+  const q = String(v.question || '').trim();
+  if (q.length < 40 || q.length > 400) return { ok: false, reason: 'question wrong length' };
+  for (const b of BANNED) if (b.test(q)) return { ok: false, reason: 'broke character' };
+  if (!Array.isArray(v.points) || v.points.length < 3 || v.points.length > 4) return { ok: false, reason: 'needs 3 or 4 rubric points' };
+  const points = v.points.map((p: any) => ({ label: String(p && p.label || '').trim().slice(0, 90), keywords: (Array.isArray(p && p.keywords) ? p.keywords : []).map((w: any) => String(w).toLowerCase().replace(/[^a-z0-9 ]/g, '').trim()).filter((w: string) => w.length >= 3 && w.length <= 30).slice(0, 8) }));
+  if (points.some((p: any) => p.label.length < 6 || p.keywords.length < 2)) return { ok: false, reason: 'weak rubric point' };
+  const model = String(v.model || '').trim().slice(0, 600);
+  if (model.length < 30) return { ok: false, reason: 'missing model answer' };
+  if (recent && similar(q, recent) > 0.7) return { ok: false, reason: 'too similar to a recent question' };
+  return { ok: true, value: { question: q, points, model } };
 }
 export function validateCv(v: any): { ok: boolean; reason?: string } {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, reason: 'not an object' };

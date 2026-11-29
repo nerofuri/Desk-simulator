@@ -3917,6 +3917,13 @@ const OLDM={
  da4:['Check the sample size and run time, the size of the difference and its significance, then make a clear call: launch, keep testing or stop.','A result is only real if it\'s big enough, significant and stable.'],
  da5:['Lead with the headline, back it with evidence, explain the likely cause, and bring a recommendation.','Leaders need clarity and a way forward, not just bad numbers.']};
 Object.values(QBANK).forEach(L=>L.forEach(q=>{if(!q.m&&OLDM[q.id]){q.m=OLDM[q.id][0];q.why=OLDM[q.id][1]}}));
+/* widen where questions can be used, so every stage has a bigger pool */
+Object.values(QBANK).forEach(L=>L.forEach(q=>{const add=s=>{if(!q.k.includes(s))q.k=q.k.concat(s)};
+ if(['beh','comm','ind'].includes(q.cat)){add('screen');add('interview')}
+ if(['ind','role','dec'].includes(q.cat)&&(!q.lv||q.lv[1]>=2))add('exec');
+ if(['sit','pri','prac','eth'].includes(q.cat)&&(!q.lv||q.lv[0]<=1))add('screen');
+ if(['tech','prac'].includes(q.cat))add('technical');
+ if(q.cat!=='beh')add('panel')}));
 /* =====================================================================
    RECRUITMENT & JOB READINESS (2/3)
    - question selection by career, seniority, company tier, category and history
@@ -4231,6 +4238,199 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');con
  if(a==='onbprev'&&ONB){ONB.i--;onbShow();return}
  if(a==='onboarded'){ONB=null}});
 window.__REC={QBANK,soloDone:r=>soloDone(r),get SOLO(){return SOLO},priStart,pmcStart,previewOpen,previewTry,onbOpen,get PRI(){return PRI},get PMC(){return PMC},get ONB(){return ONB},PREVIEW,GUIDE};
+/* =====================================================================
+   COMPANY-SPECIFIC RECRUITMENT (stage 1)
+   Every employer has a profile (products, customers, challenge, compliance,
+   key metric, internal tools, approval and documentation rules). Questions,
+   case studies, recruiter tone, panels and onboarding are built from it, so
+   two companies never run the same recruitment.
+   ===================================================================== */
+const KIT={
+ c1:{prod:['same-day haulage','warehouse storage'],cust:'manufacturers and distributors across the Niger Delta',chal:'late deliveries during the rainy season',reg:'goods-in-transit insurance claims',kpi:'on-time delivery rate',tool:'FleetDesk',approve:'the Operations Director',doc:'a dated delivery incident report',esc:'the dispatch supervisor'},
+ c2:{prod:['brand identity design','website design'],cust:'small businesses and NGOs',chal:'projects running over budget because of extra revisions',reg:'client data and copyright licences',kpi:'projects delivered on budget',tool:'StudioBoard',approve:'the Creative Director',doc:'a signed change-request form',esc:'the account lead'},
+ c3:{prod:['grocery delivery','in-store pickup'],cust:'households in Lagos',chal:'missing items in delivered orders',reg:'food safety and refund rules',kpi:'order accuracy',tool:'BasketCRM',approve:'the Store Manager',doc:'a ticket note with the order number',esc:'the shift supervisor'},
+ c4:{prod:['property rentals','home sales'],cust:'tenants, buyers and landlords',chal:'slow responses to viewing requests',reg:'deposit handling and tenancy agreements',kpi:'leads converted to viewings',tool:'HomeTrack',approve:'the Branch Manager',doc:'a client file note',esc:'the senior agent'},
+ c5:{prod:['outpatient clinics','diagnostic tests'],cust:'patients and corporate health plans',chal:'long waits for appointment confirmations',reg:'patient privacy (medical records)',kpi:'appointment wait time',tool:'ClinicOne',approve:'the Clinic Administrator',doc:'a patient-record entry with consent noted',esc:'the duty nurse lead'},
+ c6:{prod:['motor insurance','home insurance'],cust:'individuals and small businesses',chal:'customers disputing claim decisions',reg:'claims handling rules and fraud checks',kpi:'claims settled within 10 days',tool:'ClaimPoint',approve:'the Claims Manager',doc:'a claim note with policy number',esc:'the claims supervisor'},
+ c7:{prod:['current accounts','business loans'],cust:'retail and SME banking customers',chal:'card fraud and disputed transactions',reg:'KYC and anti-money-laundering rules',kpi:'first-contact resolution',tool:'CoreBank Desk',approve:'the Branch Operations Manager',doc:'a case record with the account reference',esc:'the fraud desk'},
+ c8:{prod:['sea freight','customs clearance'],cust:'importers and exporters',chal:'containers held at port for missing documents',reg:'customs documentation',kpi:'clearance time',tool:'CargoLink',approve:'the Trade Compliance Lead',doc:'a shipment exception report',esc:'the port operations desk'},
+ c9:{prod:['mobile data plans','home broadband'],cust:'consumers and businesses nationwide',chal:'network outages in some regions',reg:'telecoms consumer protection rules',kpi:'network availability',tool:'NOC Console',approve:'the Network Operations Manager',doc:'an incident record with affected sites',esc:'the network operations centre'},
+ c10:{prod:['hospital software','telehealth platform'],cust:'hospitals and clinics',chal:'onboarding new hospitals onto the platform',reg:'health data protection',kpi:'platform uptime',tool:'MeridianOps',approve:'the Product Director',doc:'a release note and support ticket',esc:'the platform on-call engineer'},
+ c11:{prod:['cloud hosting','managed databases'],cust:'software companies and enterprises',chal:'enterprise clients demanding 99.99% uptime',reg:'security certifications and data residency',kpi:'service-level agreement compliance',tool:'OrbitalOps',approve:'the Service Owner',doc:'a post-incident review',esc:'the site reliability team'},
+ c12:{prod:['strategy consulting','transformation programmes'],cust:'large corporations and governments',chal:'keeping complex projects on schedule',reg:'client confidentiality',kpi:'client satisfaction score',tool:'Engage360',approve:'the Engagement Partner',doc:'a project decision log',esc:'the engagement manager'},
+ c13:{prod:['online courses','tutor sessions'],cust:'students and their parents',chal:'refund requests after courses start',reg:'protecting minors\' data',kpi:'course completion rate',tool:'LearnDesk',approve:'the Co-founder',doc:'a support ticket summary',esc:'the head of learning'},
+ c14:{prod:['inpatient care','emergency services'],cust:'patients and families',chal:'billing complaints after discharge',reg:'patient confidentiality and consent',kpi:'patient satisfaction',tool:'WardSys',approve:'the Hospital Administrator',doc:'a dated case note',esc:'the patient liaison officer'},
+ c15:{prod:['online marketplace','express delivery'],cust:'online shoppers nationwide',chal:'returns of damaged parcels',reg:'consumer protection and returns',kpi:'delivery success rate',tool:'MangoDesk',approve:'the Customer Operations Lead',doc:'a returns ticket with photos',esc:'the logistics partner desk'},
+ c16:{prod:['payment gateway','merchant accounts'],cust:'online merchants',chal:'failed and duplicated payments',reg:'payment card rules and fraud monitoring',kpi:'payment success rate',tool:'LedgerOps',approve:'the Risk Manager',doc:'a transaction investigation record',esc:'the payments operations team'},
+ c17:{prod:['pipeline maintenance','equipment hire'],cust:'oil and gas operators',chal:'safety incidents on remote sites',reg:'health, safety and environmental rules',kpi:'incident-free days',tool:'SiteSafe',approve:'the HSE Manager',doc:'an HSE incident form',esc:'the site supervisor'},
+ c18:{prod:['domestic flights','regional flights'],cust:'business and leisure travellers',chal:'delays and missed connections',reg:'passenger rights and aviation safety',kpi:'on-time departures',tool:'SkyOps',approve:'the Duty Manager',doc:'a disruption report',esc:'the operations control centre'},
+ c19:{prod:['custom chatbots','language models'],cust:'African startups',chal:'models giving wrong answers in local languages',reg:'user data and consent',kpi:'answer accuracy',tool:'LabelBench',approve:'the CTO',doc:'an evaluation note',esc:'the lead researcher'},
+ c20:{prod:['data labelling','annotation QA'],cust:'AI companies worldwide',chal:'keeping label quality high at volume',reg:'client data confidentiality',kpi:'label accuracy',tool:'TagStudio',approve:'the Quality Lead',doc:'a QA audit note',esc:'the project manager'},
+ c21:{prod:['speech recognition','translation API'],cust:'banks and telecoms',chal:'accuracy on accented speech',reg:'voice data privacy',kpi:'word error rate',tool:'NorthLabel',approve:'the ML Lead',doc:'a model evaluation report',esc:'the ML on-call'},
+ c22:{prod:['image recognition','video analytics'],cust:'retailers and security firms',chal:'bias in face and object detection',reg:'image consent and privacy',kpi:'detection precision',tool:'ForgeAnnotate',approve:'the Head of Vision',doc:'an annotation guideline change log',esc:'the QA lead'},
+ c23:{prod:['AI audits','model testing'],cust:'regulated companies using AI',chal:'proving models are safe and fair',reg:'AI fairness and audit standards',kpi:'audit findings closed',tool:'VeritasLab',approve:'the Audit Director',doc:'an audit evidence record',esc:'the assurance manager'},
+ c24:{prod:['research datasets','model benchmarks'],cust:'universities and AI labs',chal:'reproducing research results',reg:'research ethics approval',kpi:'benchmark quality',tool:'SynapseLab',approve:'the Principal Investigator',doc:'a lab notebook entry',esc:'the research lead'},
+ c25:{prod:['enterprise AI assistants','document AI'],cust:'large enterprises',chal:'enterprise clients worried about AI errors',reg:'enterprise data security',kpi:'client renewal rate',tool:'PolarisConsole',approve:'the Delivery Director',doc:'a client delivery report',esc:'the solution architect'},
+ c26:{prod:['ML platform','model training services'],cust:'data science teams',chal:'training data drifting out of date',reg:'data licensing',kpi:'model performance in production',tool:'CortexHub',approve:'the ML Platform Lead',doc:'a data change request',esc:'the MLOps team'},
+ c27:{prod:['recruitment services','HR outsourcing'],cust:'growing Nigerian companies',chal:'clients needing hires faster',reg:'labour law and fair hiring',kpi:'time to hire',tool:'PeopleDesk',approve:'the Managing Partner',doc:'a candidate assessment record',esc:'the client lead'},
+ c28:{prod:['analytics projects','dashboards'],cust:'retail and finance clients',chal:'clients disagreeing with reported numbers',reg:'client data confidentiality',kpi:'report accuracy',tool:'InsightDesk',approve:'the Analytics Director',doc:'a methodology note',esc:'the engagement lead'},
+ c29:{prod:['business intelligence platform','data integration'],cust:'African corporates',chal:'connecting messy data from many systems',reg:'data protection (NDPR)',kpi:'dashboard adoption',tool:'BridgeBI',approve:'the Head of Data',doc:'a data quality ticket',esc:'the data engineering team'}};
+const kitOf=co=>KIT[co.id]||{prod:[co.ind.toLowerCase()+' services','support'],cust:'customers',chal:'growing quickly without losing quality',reg:'company policy',kpi:'customer satisfaction',tool:'the internal system',approve:'your manager',doc:'a ticket note',esc:'your team lead'};
+
+/* recruiter personality comes from the company's culture and tier */
+const REC_STYLE={formal:{l:'Formal and traditional',ack:['Thank you. Noted.','Very well. Thank you.','Understood. Let us continue.'],open:'Good day. We will proceed in a structured manner.'},
+ friendly:{l:'Friendly and conversational',ack:['Great, thanks for that!','Love that, thank you.','Nice, that helps.'],open:'Hi! Relax, this is a conversation, not an exam.'},
+ technical:{l:'Technical and demanding',ack:['Okay. Be precise.','Noted. Next.','Right. Let\'s go deeper.'],open:'We\'ll focus on how you actually do the work.'},
+ analytical:{l:'Analytical and structured',ack:['Thank you, that\'s clear.','Understood. Each answer is scored against our criteria.','Thanks. Moving on.'],open:'Each question is scored against set criteria, so be specific.'},
+ competitive:{l:'Competitive and selective',ack:['Fine. We see many strong candidates.','Okay. Next one.','Thank you. Let\'s keep going.'],open:'We hire very few people from many applicants. Show us your best thinking.'}};
+RS.recStyle=co=>{if(co.tier>=5)return'competitive';const c=co.culture||'';return/Formal/.test(c)?'formal':/Process/.test(c)?'analytical':/Fast/.test(c)?(co.tier>=4?'competitive':'technical'):/Global/.test(c)?'technical':'friendly'};
+/* which question categories each culture leans towards */
+const CULT_CATS={formal:['comm','role','eth'],analytical:['eth','tech','dec'],technical:['tech','prac','sit'],competitive:['dec','pri','ind'],friendly:['beh','comm','sit']};
+
+/* ---------- company-specific question templates (filled from the company profile) ---------- */
+const CT=(id,cat,lv,k,q,kw,m,why)=>({id,cat,lv,k,q,kw,m,why,tpl:true});
+const CTPL={
+ cs:[CT('cst1','ind',[0,3],['screen','interview','panel'],(c,K)=>`${c.co.name}'s main challenge right now is ${K.chal}. A customer contacts you about exactly this. How do you handle it?`,
+   [K_(/sorry|apolog|understand/,'Acknowledges the customer','comm','How do you open?'),K_(/check|investigat|look|order|record|history/,'Investigates the specific case','acc','What do you check first?'),K_(/fix|resolve|replace|refund|redeliver|solution|option/,'Offers a concrete fix within policy','prob','What can you actually offer?'),K_(/report|feedback|pattern|team|log|tag/,'Logs it so the wider problem gets fixed','det','How does the company learn from it?')],
+   K=>`Apologise, check this customer's ${K.doc.replace(/^an? /,'')}, offer the fix the policy allows, and tag or report it so the team can tackle ${K.chal}.`,K=>`It shows you understand ${'the company\'s'} real problem, not just one ticket.`),
+  CT('cst2','eth',[1,3],['interview','technical','panel'],(c,K)=>`A customer asks you to bend ${c.co.name}'s rules on ${K.reg} "just this once". What do you do?`,
+   [K_(/no|can'?t|cannot|won'?t|unable|not able/,'Declines politely','prof','Would you do it?'),K_(/policy|rule|regulat|law|compliance|protect/,'Explains why the rule exists','acc','Why does the rule matter?'),K_(/option|alternative|instead|escalat|approve|exception/,'Offers what is allowed (or the exception route)','prob','What can you offer instead?')],
+   K=>`Politely decline, explain that rules on ${K.reg} protect customers and the company, and offer the options that are allowed, or ask ${K.approve} about an exception if the policy permits one.`,()=>'Firm but helpful: the customer still leaves with a way forward.'),
+  CT('cst3','role',[2,4],['panel','exec'],(c,K)=>`${c.co.name} measures support by ${K.kpi}. It dropped this month. As a senior team member, what would you do?`,
+   [K_(/data|break ?down|analy|why|cause|trend/,'Finds the cause in the data','det','Where do you look first?'),K_(/team|coach|train|process|fix/,'Fixes process or skills behind it','prob','What do you change?'),K_(/track|measure|weekly|report|monitor/,'Tracks the recovery','time','How do you know it worked?')],
+   K=>`Break ${K.kpi} down to find where it fell, fix the cause (process, product or coaching), and track it weekly with the team lead.`,()=>'Senior people connect daily work to the company\'s key metric.'),
+  CT('cst4','sit',[0,2],['screen','interview','technical'],(c,K)=>`A ${c.d.cust} contacts ${c.co.name} angry about ${K.prod[0]}. They want to speak to a manager immediately. What do you do?`,
+   [K_(/calm|understand|sorry|listen|apolog/,'Stays calm and listens','comm','How do you respond first?'),K_(/try|help|resolve|solve|myself|first/,'Tries to resolve it first','prob','Can you help before escalating?'),K_(/escalat|manager|supervisor|transfer|call back/,'Escalates properly if still needed','prof','What if they still insist?')],
+   K=>`Stay calm, listen and try to solve it yourself first; if they still want a manager, pass the case to ${K.esc} with a full note so they don't repeat themselves.`,()=>'Ownership first, smooth escalation second.')],
+ it:[CT('itt1','ind',[0,3],['screen','interview','technical'],(c,K)=>`At ${c.co.name}, staff rely on ${K.tool} for ${K.prod[0]}. It stops loading for one department. How do you investigate?`,
+   [K_(/how many|scope|department|others|everyone|users/,'Scopes who is affected','prob','Is it one person or many?'),K_(/network|dns|server|service|status|log|browser|cache/,'Checks the likely technical layers','tech','What do you test?'),K_(/incident|ticket|escalat|vendor|team/,'Logs and escalates correctly','acc','Who else needs to know?'),K_(/update|tell|communicat|inform/,'Keeps staff informed','comm','What do you tell the department?')],
+   K=>`Check whether it's only that department (network segment, permissions) or everyone (the ${K.tool} service), test network, DNS and the service status, log an incident, escalate to ${K.esc} if it's server-side, and update the department.`,()=>'Scope first, then layers, then communication.'),
+  CT('itt2','eth',[1,3],['interview','technical','panel'],(c,K)=>`${c.co.name} must follow strict rules on ${K.reg}. A manager wants you to copy a customer database to a USB stick for a presentation. What do you do?`,
+   [K_(/no|can'?t|cannot|won'?t|decline|refuse/,'Declines','prof','Would you do it?'),K_(/policy|security|privacy|regulat|data protection|leak|risk/,'Explains the data protection risk','acc','Why not?'),K_(/anonymi|sample|approved|secure share|dummy|summary|alternative/,'Offers a safe alternative','prob','How can they still present?')],
+   K=>`Decline: copying personal data to a USB stick breaks the rules on ${K.reg}. Offer an anonymised sample or a summary, or a secure approved share, with sign-off from ${K.approve} if needed.`,()=>'Security with a helpful alternative.'),
+  CT('itt3','role',[3,4],['panel','exec'],(c,K)=>`${c.co.name}'s biggest business risk is ${K.chal}. As IT lead, how should IT support the business on this?`,
+   [K_(/risk|impact|business|priorit/,'Links IT work to the business risk','prob','How does IT affect this?'),K_(/monitor|alert|backup|redundan|automat|tool|system|process/,'Proposes practical IT measures','tech','What would you put in place?'),K_(/measure|kpi|report|review|track/,'Measures the result','det','How do you show it\'s working?')],
+   K=>`Identify where systems affect ${K.chal}, put in monitoring, resilience and process fixes, and report progress against ${K.kpi}.`,()=>'IT leadership is measured in business outcomes.'),
+  CT('itt4','prac',[0,2],['screen','technical'],(c,K)=>`A new starter at ${c.co.name} can't sign in to ${K.tool} on their first day. Walk me through it.`,
+   [K_(/account|created|exist|provision|license/,'Checks the account exists and is licensed','tech','Was the account set up?'),K_(/password|mfa|reset|locked|expired/,'Checks password, MFA or lockout','tech','What about sign-in?'),K_(/access|group|permission|role|approval/,'Checks access was approved','acc','Do they have the right access?')],
+   K=>`Check the account was created and licensed for ${K.tool}, check password, MFA setup or lockout, confirm the access group was approved, then fix and note it on the onboarding ticket.`,()=>'Most first-day issues are provisioning, sign-in or access.')],
+ va:[CT('vat1','ind',[0,3],['screen','interview','panel'],(c,K)=>`${c.co.ceo} is meeting ${K.cust} about ${K.prod[0]} next week. What would you prepare?`,
+   [K_(/brief|background|research|profile|notes/,'A briefing on the client','det','What should they know before the meeting?'),K_(/agenda|objective|purpose|goal/,'An agenda with objectives','prob','What is the meeting for?'),K_(/logistics|room|travel|link|time|calendar|confirm/,'Confirmed logistics','time','What practical details?'),K_(/follow ?up|actions|minutes|after/,'A follow-up plan','prof','What happens after?')],
+   K=>`A one-page briefing on the client and our ${K.prod[0]}, an agenda with objectives, confirmed logistics, and a plan for minutes and follow-up actions.`,()=>'Executives walk into meetings prepared because their assistants planned it.'),
+  CT('vat2','eth',[1,3],['interview','panel'],(c,K)=>`You can see confidential papers about ${K.chal} in ${c.co.ceo}'s inbox. A colleague asks what's going on. What do you say?`,
+   [K_(/can'?t|cannot|won'?t|not able|not share|confidential/,'Doesn\'t share','prof','Would you tell them?'),K_(/polite|kind|understand|sorry/,'Stays polite','comm'),K_(/official|announce|ask|manager|communicat/,'Points them to official channels','prob','Where can they find out?')],
+   ()=>`Politely say you can't discuss it, and that any news will come through official communication or their manager.`,()=>'Discretion is the assistant\'s most valuable quality.'),
+  CT('vat3','pri',[0,2],['screen','interview','technical'],(c,K)=>`${c.co.name}'s rule is that exceptions need approval from ${K.approve}. Your executive asks you to book something outside policy today. What do you do?`,
+   [K_(/policy|limit|outside|rule/,'Recognises it\'s outside policy','acc'),K_(/approval|approve|ask|request/,'Requests the approval quickly','prof','Who must approve it?'),K_(/option|alternative|compliant|meanwhile|hold/,'Offers compliant options or a hold','prob','What can you do while waiting?')],
+   K=>`Explain it's outside policy, request approval from ${K.approve} immediately, and hold a compliant option meanwhile so nothing is lost.`,()=>'Speed and compliance together.'),
+  CT('vat4','role',[3,4],['panel','exec'],(c,K)=>`${c.co.name} is focused on ${K.chal}. How would you organise the executive office to support that priority?`,
+   [K_(/priorit|focus|time|calendar|block/,'Protects time for the priority','time'),K_(/track|tracker|actions|follow|status/,'Tracks actions and decisions','det','How do you keep things moving?'),K_(/brief|report|update|dashboard|summary/,'Sets up regular briefings','comm','How do you keep the executive informed?')],
+   K=>`Block calendar time for ${K.chal}, keep an action tracker for every related decision, and give the executive a short weekly briefing against ${K.kpi}.`,()=>'Senior assistants make strategy happen through organisation.')],
+ ai:[CT('ait1','ind',[0,3],['screen','interview','technical'],(c,K)=>`${c.co.name} builds ${K.prod[0]} for ${K.cust}. Its challenge is ${K.chal}. How could your evaluation work help?`,
+   [K_(/test|evaluat|rate|check|benchmark|measure/,'Systematic evaluation','tech','What would you test?'),K_(/local|language|accent|example|edge|case|data/,'Focuses on the specific weak cases','prob','Which cases matter most?'),K_(/report|feedback|label|engineer|improve|retrain/,'Feeds findings back to improve the model','comm','What do you do with results?')],
+   K=>`Build a test set focused on ${K.chal}, rate outputs against the rubric, and report error patterns to the engineers so the training data can be improved.`,()=>'Evaluation is valuable when it targets the company\'s real weakness.'),
+  CT('ait2','eth',[1,3],['interview','technical','panel'],(c,K)=>`${c.co.name} must respect ${K.reg}. You find data in your batch that may break those rules. What do you do?`,
+   [K_(/flag|report|escalat|lead/,'Flags it','prof'),K_(/stop|pause|don'?t|not (use|copy|share)/,'Doesn\'t use or share it','acc','What must you not do?'),K_(/guideline|policy|process|document|note/,'Follows the documented process','det','How do you record it?')],
+   K=>`Stop using the item, flag it to ${K.esc}, and record it per the guidelines so it can be removed or handled under ${K.reg}.`,()=>'Ethics and compliance come before throughput.'),
+  CT('ait3','role',[3,4],['panel','exec'],(c,K)=>`As QA lead at ${c.co.name}, how would you prove to ${K.cust} that your data quality is good?`,
+   [K_(/metric|accuracy|agreement|audit|sample/,'Uses measurable quality metrics','det'),K_(/gold|benchmark|independent|review|external/,'Uses gold sets or independent review','acc','How do you make it credible?'),K_(/report|dashboard|transparen|share/,'Reports transparently','comm','How do clients see it?')],
+   K=>`Track accuracy and agreement on gold sets, run independent audits, and share a regular quality report tied to ${K.kpi}.`,()=>'Clients trust evidence, not promises.')],
+ hr:[CT('hrt1','ind',[0,3],['screen','interview','panel'],(c,K)=>`${c.co.name} (${c.co.ind.toLowerCase()}) is dealing with ${K.chal}. How can HR help?`,
+   [K_(/hire|recruit|skill|train|capacity|people/,'Links it to people and skills','prob'),K_(/manager|team|support|engage|wellbeing|culture/,'Supports managers and teams','comm','How would you work with managers?'),K_(/measure|data|track|turnover|survey/,'Measures the effect','det','How would you know it helped?')],
+   K=>`Make sure the right people and skills are in place (hiring and training), support managers and teams, and track the effect on ${K.kpi}.`,()=>'HR is strategic when it connects people to business problems.'),
+  CT('hrt2','eth',[0,2],['screen','interview','technical'],(c,K)=>`At ${c.co.name}, approvals for exceptions go to ${K.approve}. A manager asks you to skip that step for a friend's job offer. What do you do?`,
+   [K_(/no|can'?t|won'?t|decline/,'Declines','prof'),K_(/fair|conflict|process|policy|favouri/,'Names the fairness and conflict-of-interest issue','acc','Why is it a problem?'),K_(/approv|proper|process|record|document/,'Uses the proper approval and documents it','det','What is the right route?')],
+   K=>`Decline: skipping approval for a friend is a conflict of interest. Route the offer through ${K.approve} like any other and document it.`,()=>'Fair process protects the company and the candidate.'),
+  CT('hrt3','role',[3,4],['panel','exec'],(c,K)=>`${c.co.name} has ${c.co.size} staff and a ${c.co.culture.toLowerCase()} culture. What would your first 90 days as HR lead focus on?`,
+   [K_(/listen|meet|understand|survey|data|audit/,'Listens and gathers data first','comm'),K_(/priorit|plan|quick win|focus/,'Sets priorities and a plan','prob','What would you prioritise?'),K_(/policy|process|compliance|record/,'Checks policies and compliance','acc','What basics would you check?')],
+   ()=>`Spend the first month listening (managers, staff, data), audit policies and compliance, then agree three priorities and a plan with leadership.`,()=>'New leaders diagnose before changing.')],
+ da:[CT('dat1','ind',[0,3],['screen','interview','technical'],(c,K)=>`${c.co.name} tracks ${K.kpi}. It moved sharply last month. What data would you look at first?`,
+   [K_(/definition|how.{0,20}calculated|data quality|missing|duplicate|source/,'Checks definition and data quality','acc','Is the number right?'),K_(/segment|region|product|channel|break ?down|customer/,'Breaks it down by segment','det','Where did it move?'),K_(/compare|last year|season|trend|benchmark/,'Compares with history and seasonality','prob','Is it unusual?')],
+   K=>`Confirm how ${K.kpi} is calculated and that the data is complete, break it down by segment (${K.prod.join(', ')}), and compare with last year to rule out seasonality.`,()=>'Every metric investigation starts with "is the number right?"'),
+  CT('dat2','eth',[1,3],['interview','technical','panel'],(c,K)=>`A client of ${c.co.name} asks you to share another client's figures "for benchmarking". What do you do?`,
+   [K_(/no|can'?t|won'?t|decline/,'Declines','prof'),K_(/confidential|privacy|consent|contract|protect/,'Explains confidentiality','acc'),K_(/anonymi|aggregat|industry average|benchmark|public/,'Offers anonymised or aggregated benchmarks','prob','What could you offer?')],
+   K=>`Decline to share another client's data, and offer anonymised, aggregated benchmarks if the contracts allow, in line with ${K.reg}.`,()=>'Confidentiality is non-negotiable for analytics firms.'),
+  CT('dat3','role',[3,4],['panel','exec'],(c,K)=>`${c.co.name}'s challenge is ${K.chal}. What would your analytics team deliver in the next quarter?`,
+   [K_(/question|decision|stakeholder|priorit/,'Starts from the business decisions','prob'),K_(/dashboard|model|analysis|report|data quality|pipeline/,'Names concrete deliverables','det','What exactly would you build?'),K_(/measure|kpi|success|adoption|impact/,'Defines how success is measured','time','How will you know it worked?')],
+   K=>`Agree the key decisions behind ${K.chal} with stakeholders, deliver the data fixes and analysis or dashboards they need, and measure success through ${K.kpi}.`,()=>'Analytics roadmaps should start from decisions, not tools.')]};
+function K_(re,label,crit,fu){return K(re,label,crit,fu)}
+/* turn a template into a company question */
+RS.companyBank=(co,role)=>{const Kc=kitOf(co);return(CTPL[role]||[]).map(t=>({id:t.id+'@'+co.id,fam:t.id,cat:t.cat,lv:t.lv,k:t.k,kw:t.kw,q:c=>t.q(c,Kc),m:t.m(Kc),why:t.why(Kc),company:true}))};
+
+/* ---------- persistent question history with a semantic fingerprint ---------- */
+const STOPW=new Set('a an the and or of to in on at for with your you our we is are be it this that what how do does would will who which when why as by from about their they them his her its has have was were can could should may one two'.split(' '));
+const fpOf=t=>String(t).toLowerCase().replace(/[^a-z0-9 ]/g,' ').split(/\s+/).filter(w=>w.length>2&&!STOPW.has(w)).map(w=>w.replace(/(ing|ed|es|s)$/,'')).filter((w,i,a)=>a.indexOf(w)===i).sort().slice(0,40);
+const simFp=(a,b)=>{if(!a.length||!b.length)return 0;const B=new Set(b);let n=0;a.forEach(x=>{if(B.has(x))n++});return n/Math.min(a.length,b.length)};
+RS.hist=()=>{S.qHist=S.qHist||[];return S.qHist};
+/* 0 = never seen; higher = seen more often and more recently (so rotation brings back the least-used first) */
+RS.seenScore=(q,text)=>{const H=RS.hist();const fp=fpOf(text);let best=0,uses=0,last=-1;const f=q.fam||famOf(q);
+ H.forEach((h,i)=>{let m=0;if(h.id===q.id)m=2;else if(h.fam&&h.fam===f)m=1.5;else{const s=simFp(fp,h.fp);if(s>=.6)m=1+s*.4}if(m){best=Math.max(best,m);uses++;last=i}});
+ return best?best+uses*.6+(last/Math.max(1,H.length))*.5:0};
+RS.remember=(q,text,a,co,kind)=>{const H=RS.hist();H.push({id:q.id,fam:q.fam||famOf(q),fp:fpOf(text),co:co.id,role:a.role,band:a.band,cat:q.cat,stage:kind,w:S.week,t:Date.now()});if(H.length>800)S.qHist=H.slice(-800)};
+
+/* the company's question order: company-specific first, culture-preferred categories, never-seen first */
+{const _pick=RS.pickQs;RS.pickQs=(a,co,P,kind,n)=>{try{
+ const b=RS.band(a),bands=new Set([b,Math.max(0,b-1)]);if(co.tier>=4)bands.add(Math.min(4,b+1));
+ const inBand=q=>!q.lv||[...bands].some(x=>x>=q.lv[0]&&x<=q.lv[1]),exact=q=>!q.lv||(b>=q.lv[0]&&b<=q.lv[1]);
+ const ctx={co,pol:policy(co),d:P.dom};const pref=CULT_CATS[RS.recStyle(co)]||[];
+ const fit=q=>q.kw.length&&q.kw[0].label&&q.k.includes(kind)&&inBand(q);
+ // one company-specific question per interview: an unused one first, rotating templates the player has seen least
+ const H0=RS.hist(),famUse=f=>H0.filter(h=>h.fam===f).length;
+ const cpool=RS.companyBank(co,a.role).filter(fit).sort((x,y)=>((H0.some(h=>h.id===x.id)?100:0)+famUse(x.fam)*3+(hashStr(co.id+x.id+S.week)%10)/10)-((H0.some(h=>h.id===y.id)?100:0)+famUse(y.fam)*3+(hashStr(co.id+y.id+S.week)%10)/10));
+ const inCur=new Set((RS.cur&&RS.cur.a===a&&RS.cur.qs||[]).map(q=>q.id));const cq0=cpool.find(q=>!inCur.has(q.id)&&!(a.rec&&a.rec.cids||[]).includes(q.id)&&!H0.some(h=>h.id===q.id));
+ const pool=QBANK[a.role].filter(fit);
+ const used=new Set((RS.cur&&RS.cur.a===a&&RS.cur.qs||[]).map(q=>q.fam||famOf(q)));(a.rec&&a.rec.results||[]).forEach(r=>(r.qids||[]).forEach(x=>used.add(x)));
+ const rank=q=>{const t=q.q(ctx);return RS.seenScore(q,t)*10+(used.has(q.fam||famOf(q))?30:0)+(exact(q)?0:2)+(q.company?-1.5:0)+(pref.includes(q.cat)?-1:0)+(hashStr(co.id+q.id+(a.attempt||0))%100)/100};
+ const order=pool.map(q=>({q,r:rank(q)})).sort((x,y)=>x.r-y.r).map(x=>x.q);
+ const out=[],cats=new Set(),fams=new Set(),fps=[];if(cq0&&n>=2){out.push(cq0);cats.add(cq0.cat);fams.add(cq0.fam);fps.push(fpOf(cq0.q(ctx)));a.rec=a.rec||{};a.rec.cids=(a.rec.cids||[]).concat(cq0.id)}
+ const ok=(q,strict)=>{const f=q.fam||famOf(q);if(fams.has(f))return false;if(strict&&cats.has(q.cat))return false;const fp=fpOf(q.q(ctx));if(fps.some(x=>simFp(fp,x)>=.6))return false;return true};
+ for(const q of order){if(out.length>=n)break;if(ok(q,true)){out.push(q);cats.add(q.cat);fams.add(q.fam||famOf(q));fps.push(fpOf(q.q(ctx)))}}
+ for(const q of order){if(out.length>=n)break;if(!out.includes(q)&&ok(q,false)){out.push(q);fams.add(q.fam||famOf(q));fps.push(fpOf(q.q(ctx)))}}
+ if(['screen','exec'].includes(kind)){const cq=RS.companyQs(co,a.role,P).filter(q=>q.k.includes(kind));if(cq.length&&out.length>=n&&!RS.hist().some(h=>h.id===cq[0].id))out[out.length-1]=cq[0]}
+ if(out.length<Math.min(n,2))return _pick(a,co,P,kind,n);
+ out.forEach(q=>{RS.remember(q,q.q(ctx),a,co,kind);S.qSeen=S.qSeen||[];S.qSeen.push(a.role+':'+q.id)});
+ const res=out.map(q=>({...q}));res.fresh=out.map(q=>q.company?true:rank(q)<10);return res}catch(e){return _pick(a,co,P,kind,n)}}}
+
+/* ---------- panels: each member asks about their own area ---------- */
+const PANEL_ROLE={beh:'hr',eth:'hr',comm:'hr',sit:'mgr',pri:'mgr',dec:'mgr',tech:'spec',prac:'spec',ind:'exec',role:'exec'};
+RS.panel=(co,P)=>{const m=[{k:'hr',name:P.who.screen.name,title:'HR representative'},{k:'mgr',name:P.who.interview?P.who.interview.name:co.mgr.name,title:'Department manager'},{k:'spec',name:(P.who.technical||P.who.practical||P.who.screen).name,title:'Technical specialist'}];if(co.tier>=4)m.push({k:'exec',name:co.ceo,title:'Senior executive'});return m};
+{const _t=RS.talk;RS.talk=()=>{const c=RS.cur;_t();try{if(!c||RS.cur!==c)return;const q=c.qs[c.i];const L=c.log[c.log.length-1];if(!q||!L||L.me)return;
+ if(c.k==='panel'){const mem=RS.panel(c.co,c.P);const who=mem.find(m=>m.k===PANEL_ROLE[q.cat])||mem[c.i%mem.length];if(!c.fu)L.w=`${who.name} (${who.title})`}
+ if(c.i===0&&c.log.length===1&&!c.greeted){c.greeted=1;const st=REC_STYLE[RS.recStyle(c.co)];c.log.unshift({w:c.log[0].w,x:st.open});RS.talk()}}catch(e){}}}
+/* recruiter tone in acknowledgements */
+{const _an=RS.answer;RS.answer=()=>{const c=RS.cur;const n=c?c.log.length:0;_an();try{if(!c)return;const st=REC_STYLE[RS.recStyle(c.co)];for(let i=n;i<c.log.length;i++){const L=c.log[i];if(!L.me&&/^(Good, thank you\.|That's a clear answer\.|Great, that covers it\.|Thank you\.|Okay, understood\.|Right, thanks\.)$/.test(L.x))L.x=pick(st.ack)}}catch(e){}}}
+
+/* ---------- company case studies and written tests ---------- */
+{const _c=RS.casePrompt;RS.casePrompt=(a,co,P)=>{const base=_c(a,co,P);if(a.role==='ai')return base;const K2=kitOf(co),g=GROUP(co),r=seeded(a.id+'cc');const pct=Math.round(8+r()*17);
+ const intro={tech:`Technical troubleshooting case: ${co.name}'s ${K2.tool} has become slow and unreliable for ${K2.cust}.`,finance:`Judgement and accuracy case: at ${co.name}, ${K2.chal} has risen ${pct}% this quarter, and ${K2.reg} must be respected.`,advisory:`Business case: a key ${co.name} client is unhappy about ${K2.chal}, and ${K2.kpi} is down ${pct}%.`,care:`Service case: ${co.name} has had a ${pct}% rise in complaints linked to ${K2.chal}.`,ops:`Operations case: ${co.name}'s ${K2.kpi} fell ${pct}% because of ${K2.chal}.`}[g]||base.p;
+ return{p:`${intro} As a ${ROLES[a.role].name.toLowerCase()} candidate, explain (1) the likely causes, (2) what you would check or change first, (3) who you would involve (for example ${K2.esc} or ${K2.approve}), and (4) how you would measure success using ${K2.kpi}.`,
+  kw:[K(/cause|because|reason|why|root/,'Identifies likely causes','prob'),K(/first|priorit|check|investigat|data|log|review/,'Says what to check or change first','prac'),K(new RegExp((K2.esc+' '+K2.approve).toLowerCase().split(/\W+/).filter(w=>w.length>4).join('|')+'|manager|team|escalat|stakeholder'),'Involves the right people','comm'),K(new RegExp(K2.kpi.toLowerCase().split(/\W+/).filter(w=>w.length>3).join('|')+'|measure|track|metric|kpi'),'Measures success with the company\'s metric','det')],
+  m:`Name two or three likely causes of ${K2.chal}, say what you would check first (data, logs or records), involve ${K2.esc} and ${K2.approve} where needed, and track the fix against ${K2.kpi} weekly.`}}}
+{const _w=RS.writtenPrompt;RS.writtenPrompt=(a,co,P)=>{const base=_w(a,co,P);if(!base||!base.p)return base;const K2=kitOf(co);base.p=base.p+` (At ${co.name}, record it as ${K2.doc}.)`;return base}}
+
+/* ---------- blueprint: what this company's recruitment will be like ---------- */
+RS.blueprint=(co,role)=>{const P=RS.profile(co,role),st=REC_STYLE[RS.recStyle(co)],K2=kitOf(co);
+ return{stages:P.stages.map(s=>STAGE[s][0]),style:st.l,pass:P.pass,bar:P.bar,focus:(CULT_CATS[RS.recStyle(co)]||[]).map(c=>QCATS[c]),
+  practical:P.prac.map(t=>TT[t]?TT[t].label:t),panel:P.stages.includes('panel'),caseType:{tech:'technical troubleshooting',finance:'judgement and accuracy',advisory:'business case analysis',care:'service case',ops:'operations case',ai:'AI evaluation case'}[GROUP(co)],kit:K2}};
+function jobInfo(coId,role){const co=coById(coId);const B=RS.blueprint(co,role),PVv=PREVIEW[role]||{},nd=needFor(co,role);
+ modal(`<div class="chead"><div class="row">${brandLogo(co,30)}</div><button class="btn ghost sm" data-act="closemodal">✕</button></div>
+ <h2 style="margin-top:8px">${esc(titleOf(role,0).replace(/Intern|Trainee/,'').trim()||ROLES[role].name)} · ${esc(co.name)}</h2><p class="small muted">${esc(co.ind)} · ${esc(co.city)} · ${esc(co.size)} staff · Tier ${co.tier}</p>
+ <div class="grid2" style="gap:12px;margin-top:10px"><div><b class="small">What you'll do here</b><ul class="small">${(PVv.day||[]).slice(0,4).map(x=>`<li>${esc(x)}</li>`).join('')}<li>Work on ${esc(B.kit.prod.join(' and '))} for ${esc(B.kit.cust)}</li></ul>
+  <b class="small">Skills they want</b><ul class="small">${(PVv.skills||[]).map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
+  <div><table class="small"><tbody><tr><td>Salary</td><td>${naira(salaryFor(co,role,0))}–${naira(salaryFor(co,role,2)*1.1)}/mo</td></tr><tr><td>Experience</td><td>${esc(RS.profile(co,role).quals)}</td></tr><tr><td>Requirements</td><td>CV ≥ ${nd.min}${nd.rep?`, reputation ≥ ${nd.rep}`:''}</td></tr><tr><td>Software</td><td>${esc(B.kit.tool)}, ${(PVv.apps||[]).slice(0,3).map(esc).join(', ')}</td></tr><tr><td>Culture</td><td>${esc(co.culture)}</td></tr><tr><td>Measured on</td><td>${esc(B.kit.kpi)}</td></tr></tbody></table></div></div>
+ <div class="result" style="margin-top:10px"><b class="small">How ${esc(co.name)} recruits</b><p class="small" style="margin:4px 0 0">${B.stages.map(esc).join(' → ')}</p><p class="small" style="margin:4px 0 0">Recruiters: ${esc(B.style.toLowerCase())}. Interviews lean towards ${B.focus.map(x=>esc(x.toLowerCase())).join(', ')}. ${B.panel?'Includes a panel interview. ':''}Case study: ${esc(B.caseType)}. Practical task: ${B.practical.map(esc).join(' or ')}. Pass mark ${B.pass}% per stage, ${B.bar}% overall.</p></div>
+ <div class="row" style="margin-top:12px"><button class="btn" data-act="apply" data-co="${co.id}" data-role="${role}">Apply</button><button class="btn ghost" data-act="closemodal">Close</button></div>`)}
+{const _j=jobsHTML;jobsHTML=function(){return _j().replace(/<button class="btn sm( ghost)?" data-act="apply" data-co="(c\d+)" data-role="(\w+)">Apply<\/button>/g,(m,g,c,r)=>`<button class="btn sm ghost" data-act="jobinfo" data-co="${c}" data-role="${r}">Job details</button> ${m}`)}}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act=jobinfo]');if(b)jobInfo(b.dataset.co,b.dataset.role)});
+/* ---------- AI-generated company questions, only when every bank question has been seen ---------- */
+RS.aiCompanyQ=(c)=>{try{if(!CLOUD.ai||!CLOUD.ai.json||!c.qs||!c.qs.fresh)return;const slot=c.qs.fresh.lastIndexOf(false);if(slot<1)return;
+ const co=c.co,K2=kitOf(co),band=RS.band(c.a),recent=RS.hist().slice(-12).map(h=>h.fp.slice(0,8).join(' ')).join(' | ');
+ CLOUD.ai.json(`Write ONE new ${BANDS[band].toLowerCase()} interview question for a ${ROLES[c.a.role].name} role at ${co.name} (${co.ind}; sells ${K2.prod.join(', ')} to ${K2.cust}; current challenge: ${K2.chal}; compliance focus: ${K2.reg}; key metric: ${K2.kpi}). Category: ${QCATS[c.qs[slot].cat]||'practical problem-solving'}. Avoid these topics already asked: ${recent}. Return JSON {"question": string, "points": [{"label": short description of what a good answer covers, "keywords": [3-6 single words or short phrases a good answer would use]}] (3 or 4 points), "model": a 2-sentence model answer}.`,{ctx:{kind:'cquestion',career:c.a.role,co:co.id,facts:recent}})
+  .then(v=>{if(!v||!v.question||RS.cur!==c||c.i>=slot)return;const kw=v.points.map(p=>K(new RegExp(p.keywords.map(w=>String(w).toLowerCase().replace(/[^a-z0-9 ]/g,'').trim()).filter(Boolean).join('|')),p.label,'prob',null));
+   const old=c.qs[slot];const q={id:'ai@'+co.id+'@'+hashStr(v.question),fam:'ai'+hashStr(v.question),cat:old.cat,lv:old.lv,k:old.k,kw,q:()=>v.question,m:v.model,why:'A strong answer covers each of these points with specifics from your own experience.',company:true,ai:true};
+   c.qs[slot]=q;RS.remember(q,v.question,c.a,co,c.k)}).catch(()=>{})}catch(e){}};
+{const _st=RS.start;RS.start=a=>{_st(a);try{const c=RS.cur;if(c&&c.a===a&&c.qs&&!c.aiq){c.aiq=1;RS.aiCompanyQ(c)}}catch(e){}}}
+window.__CO={KIT,kitOf,fpOf,simFp,CTPL,REC_STYLE,jobInfo};
 
 /* ---------- shell helpers ---------- */
 let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;
