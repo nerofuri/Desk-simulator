@@ -373,7 +373,7 @@ async function runModelInfo(env: Env, messages: unknown[], max_tokens: number, o
     },
     gemini: async () => {
       if (!env.GEMINI_API_KEY) throw new Error('no GEMINI_API_KEY secret found');
-      const models = [st.gemini_model || env.GEMINI_MODEL || 'gemini-3.5-flash-lite', 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i);
+      const models = ['gemini-3.5-flash-lite', st.gemini_model || env.GEMINI_MODEL || '', 'gemini-flash-lite-latest'].filter(Boolean).filter((m, i, a) => a.indexOf(m) === i);
       const why: string[] = [];
       for (const m of models) {
         try { return { text: await geminiNative(env.GEMINI_API_KEY, m, messages as any, max_tokens), provider: 'Google Gemini · ' + m }; }
@@ -629,7 +629,7 @@ async function aiPing({ env, req }: Ctx) {
     catch (e) { return { name: label, ok: false, error: String((e as Error).message || e).replace(/^(Workers AI|Gemini): /, '').replace(/key=[^&\s]+/g, 'key=…').slice(0, 260), ms: now() - t0 }; }
   };
   const results = await Promise.all([one('workers', 'Cloudflare AI'), one('gemini', 'Google Gemini')]);
-  return json({ ok: results.some(r => r.ok), results, configured });
+  return json({ ok: results.some(r => r.ok), results, configured, build: 'v3 · ' + (env.GEMINI_MODEL ? 'dashboard Gemini model: ' + env.GEMINI_MODEL : 'no Gemini model set in dashboard') });
 }
 
 /* ---------- AI admin (only for ADMIN_EMAILS) ---------- */

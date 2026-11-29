@@ -16,7 +16,7 @@ export default function App() {
 }
 
 function AiTest() {
-  const [st, setSt] = useState<{ busy?: boolean; ok?: boolean; limited?: boolean; provider?: string; sample?: string; ms?: number; skipped?: string[]; error?: string; results?: any[] } | null>(null);
+  const [st, setSt] = useState<{ busy?: boolean; ok?: boolean; limited?: boolean; provider?: string; sample?: string; ms?: number; skipped?: string[]; error?: string; results?: any[]; build?: string } | null>(null);
   const run = async () => {
     setSt({ busy: true });
     try {
@@ -29,6 +29,7 @@ function AiTest() {
     <div className="ai-test">
       <div className="ai-test-row"><div><b>Test the AI</b><span>Sends one short test question to Cloudflare AI and Google Gemini.</span></div>
         <button type="button" className="btn-ghost" onClick={run} disabled={st?.busy}>{st?.busy ? 'Testing…' : 'Run test'}</button></div>
+      {st && !st.busy && st.build && <p className="skip" style={{ fontSize: 12, opacity: .6, margin: '8px 0 0' }}>Server {st.build}</p>}
       {st && !st.busy && (st.results
         ? st.results.map((r: any) => r.ok
           ? <div key={r.name} className="ai-test-out ok"><p><b>✓ {r.name} answered</b> in {((r.ms || 0) / 1000).toFixed(1)}s</p><p className="q">“{r.sample}”</p></div>
