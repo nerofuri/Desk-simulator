@@ -318,7 +318,8 @@ const chance=(ok,n)=>Math.max(0,(ok/n-.5)/.5);
 const spol=coId=>{const k=H(coId+'sapol');return{budgetMin:[500000,1000000,2000000,750000][k&3],maxMonths:[3,6,6,4][(k>>>2)&3],discAuth:[5,10,8,10][(k>>>4)&3],discFloor:[15,20,20,25][(k>>>6)&3],
  vol:[[[10,5],[50,10]],[[20,5],[100,12]],[[10,4],[40,8]],[[25,6],[80,10]]][(k>>>8)&3],rate:[5,4,6,5][(k>>>10)&3],accel:[1.5,2,1.5,1.25][(k>>>12)&3],quota:[5e6,8e6,10e6,6e6][(k>>>14)&3],
  stale:[14,21,30,14][(k>>>16)&3],churnDrop:[30,25,30,20][(k>>>18)&3],churnTix:[3,4,3,5][(k>>>20)&3],coolOff:[14,7,14,30][(k>>>22)&3],vat:7.5,
- stages:[['Prospect',10],['Qualified',25],['Proposal',50],['Negotiation',75]]}};
+ stages:[['Prospect',10],['Qualified',25],['Proposal',50],['Negotiation',75]],
+ style:['consultative','volume','relationship','premium'][(k>>>24)&3],bigDeal:[4e6,3e6,6e6,2.5e6][(k>>>26)&3],terms:['30 days after delivery','50% deposit, balance on delivery','Full payment upfront','60 days for approved corporate accounts'][(k>>>28)&3],ethics:['strict','standard','strict','zero tolerance'][(k>>>30)&3]}};
 G.spol=spol;
 const ORGS=['Harbourline Logistics','Kestrel Foods','Brightpath Schools','Tamarind Hotels','Northgate Clinics','Onyx Builders','Cedar Microfinance','Lumen Pharmacies','Riverside Malls','Sable Agro','Pinecrest Estates','Vantage Hauliers'];
 const PRODS=[['Business plan (per user, yearly)',[45000,60000,75000]],['Point-of-sale terminal',[120000,150000,180000]],['Fleet tracker (per vehicle, yearly)',[36000,48000]],['Support package (yearly)',[250000,400000]],['Training day (per group)',[180000,220000]]];
@@ -412,11 +413,12 @@ const PACKS=[[/bank|fintech|insurance|payment/i,[['Business current account bund
 G.scat=(coId,ind)=>{const k=H(coId+'cat');const pack=(PACKS.find(p=>p[0].test(ind||''))||PACKS[PACKS.length-1])[1];
  return pack.map((p,i)=>({id:'P'+(i+1),n:p[0],unit:p[1],price:Math.round(p[2][0]+((k>>>(i*3))%5)/4*(p[2][1]-p[2][0])),min:i===4?1:i===0?5:1}))};
 /* official deal maths: price × qty, discount within limits, 7.5% VAT, commission at the company rate (accelerated above quota) */
-G.sdeal=(coId,ind,items,disc,approved,level,monthSoFar)=>{const P=G.spol(coId),cat=G.scat(coId,ind);let sub=0;const lines=[];
+G.sdeal=(coId,ind,items,disc,approved,level,monthSoFar,signed)=>{const P=G.spol(coId),cat=G.scat(coId,ind);let sub=0;const lines=[];
  for(const it of items||[]){const p=cat.find(x=>x.id===it.pid);const q=Math.max(0,Math.min(100000,Math.floor(+it.qty||0)));if(!p||!q)return{ok:false,error:'Unknown product or quantity'};sub+=p.price*q;lines.push({pid:p.id,n:p.n,qty:q,price:p.price,amt:p.price*q})}
  if(!lines.length)return{ok:false,error:'Empty proposal'};
  const auth=Math.min(P.discFloor,P.discAuth+Math.floor((+level||0)/3)*2),d=Math.max(0,Math.min(100,+disc||0));
  if(d>P.discFloor)return{ok:false,error:`Discount above the ${P.discFloor}% company maximum`};if(d>auth&&!approved)return{ok:false,error:`Discount above your ${auth}% authority needs manager approval`};
+ const net0=Math.round(sub*(1-d/100));if(P.bigDeal&&net0>P.bigDeal&&!signed)return{ok:false,error:`Deals above ₦${P.bigDeal.toLocaleString('en-NG')} net need director sign-off`,needSign:true};
  const net=Math.round(sub*(1-d/100)),vat=Math.round(net*P.vat/100),total=net+vat;
  const prior=Math.max(0,+monthSoFar||0),quota=P.quota,base=Math.min(net,Math.max(0,quota-prior)),over=net-base;
  const commission=Math.round(base*P.rate/100+over*P.rate*P.accel/100);
@@ -5092,16 +5094,16 @@ function newCustomer(kind){const sw=SW(),co=coById(S.job.co),cat=salesCat(),r=Ma
 function newOpp(c,kind){const sw=SW();const o={id:'O'+(++sw.seq),cust:c.id,stage:0,kind:kind||'new',w:S.week,log:[],asked:{},handled:0,unethical:0,next:{what:'Make first contact',due:S.week},objNow:null,val:0,disc:0,approved:false,quote:null};
  sw.opps.push(o);return o}
 CORP.salesLeads=sh=>{if(!isSales())return;const sw=SW(),sp=S.job.spec||specOf(coById(S.job.co));sw.market=pick(['normal','normal','buoyant','tight']);
- const n={inside:3,bizdev:2,acct:2}[sp];for(let i=0;i<n;i++){const c=newCustomer(sp==='bizdev'&&i===0?'big':'');newOpp(c,sp==='bizdev'&&i===0?'partnership':'new')}
+ const n={inside:3,bizdev:2,acct:2}[sp]+(spolS().style==='volume'?1:0);for(let i=0;i<n;i++){const c=newCustomer(sp==='bizdev'&&i===0?'big':'');newOpp(c,sp==='bizdev'&&i===0?'partnership':'new')}
  if(sp==='acct'||Math.random()<.35){const c=newCustomer('return');newOpp(c,pick(['renewal','upsell','winback']))}
- sw.opps.filter(o=>o.stage<6&&o.next&&o.next.due<S.week).forEach(o=>{const c=sw.cust[o.cust];c.sat=Math.max(0,c.sat-6);o.late=(o.late||0)+1;sw.fol.late++;o.log.push({w:S.week,x:'Missed follow-up: the customer noticed.'})})};
+ sw.opps.filter(o=>o.stage<6&&o.next&&o.next.due<S.week).forEach(o=>{const c=sw.cust[o.cust];c.sat=Math.max(0,c.sat-(spolS().style==='relationship'?10:6));o.late=(o.late||0)+1;sw.fol.late++;o.log.push({w:S.week,x:'Missed follow-up: the customer noticed.'})})};
 {const _ss=startShift;startShift=function(){const before=S.shift;_ss.apply(this,arguments);try{if(S.shift&&S.shift!==before&&isSales()){CORP.salesLeads(S.shift);CORP.salesEvent&&CORP.salesEvent(S.shift);persist()}}catch(e){}}}
 {const _a=acceptOffer;acceptOffer=function(){const r=_a.apply(this,arguments);try{if(S.job&&S.job.role==='sa'&&!S.job.spec)S.job.spec=specOf(coById(S.job.co))}catch(e){}return r}}
 
 /* ---------- conversation ---------- */
 let CONV=null;
 const fitOk=(c)=>{const cat=salesCat(),p=cat.find(x=>x.id===c.need);return c.budget>=p.price*c.qty*.9&&c.time<=6};
-function convOpen(oid){const sw=SW(),o=sw.opps.find(x=>x.id===oid);if(!o)return;const c=sw.cust[o.cust];CONV={o,c,log:[{w:c.name,x:s_greet(c,o)}]};if(o.stage===0){o.stage=1;o.log.push({w:S.week,x:'First contact made.'})}
+function convOpen(oid){const sw=SW(),o=sw.opps.find(x=>x.id===oid);if(!o)return;const c=sw.cust[o.cust];CONV={o,c,log:[{w:c.name,x:s_greet(c,o)}],acts:[],sat0:c.sat,stage0:o.stage,eth0:o.unethical};if(o.stage===0){o.stage=1;o.log.push({w:S.week,x:'First contact made.'})}
  if(o.next&&o.next.due<=S.week&&o.stage>0&&o.touched!==S.week){sw.fol.on++}o.touched=S.week;c.hist.push({w:S.week,x:'Call'});convShow()}
 function s_greet(c,o){const P=CPERS[c.pers];return o.kind==='renewal'?`Hello. Our contract is up for renewal soon, so good timing.`:o.kind==='winback'?`Oh, it's been a while. We stopped ordering for a reason, you know.`:o.kind==='upsell'?`Hi! Things are going well. We might need more from you.`:
  ({interested:'Hi, thanks for calling. We\'ve been looking at options like yours.',price:'Hello. Before we go far, I need to know what this costs.',difficult:'Yes? I\'ve had a lot of sales calls this week.',impatient:'Hi, I have five minutes. Go.',uncertain:'Hello… I\'m not even sure what we need, honestly.',corporate:'Good morning. I represent our procurement committee.',returning:'Good to hear from you again.',comparing:'Hi. I\'m speaking to a few suppliers, so let\'s be quick.',notready:'Hello. We\'re just gathering information for now.',special:'Hi. We have some specific requirements on terms.'})[c.pers]}
@@ -5117,39 +5119,39 @@ function convShow(){const{o,c}=CONV,cat=salesCat(),P=CPERS[c.pers];const k=c.kno
 function s_say(x,who){CONV.log.push({w:who||CONV.c.name,x,me:who==='You'});}
 function voice(x){const{c}=CONV;s_say(x);if(CLOUD.ai){const i=CONV.log.length-1,co=coById(S.job.co);CORP.llm(`You are ${c.name}, ${c.role} at ${c.org}, talking to a salesperson from ${co.name}. Say this naturally in one or two sentences, keeping every fact and number: "${x}"`,{ctx:{kind:'customer',career:'sa',co:co.id,said:(CONV.log.filter(m=>m.me).slice(-1)[0]||{}).x||'',char:{id:'sales-'+c.id,name:c.name,ptype:{price:'price-conscious',comparing:'demanding',corporate:'corporate',returning:'loyal',difficult:'difficult',impatient:'impatient',uncertain:'uncertain',interested:'friendly',notready:'uncertain',special:'demanding'}[c.pers]||'professional',persona:CPERS[c.pers].l}}}).then(r=>{if(r&&CONV&&CONV.log[i]){CONV.log[i].x=CORP.cleanLine(r,x,280);convShow()}}).catch(()=>{})}}
 function tick(m){if(S.shift)S.shift.clock=Math.min(S.shift.clock+m,1019)}
-function convAct(a){const{o,c}=CONV,cat=salesCat(),P=CPERS[c.pers],sw=SW();const L=CACT.concat(OACT).find(x=>x[0]===a);if(L&&a!=='end')s_say(L[1],'You');tick(a==='meeting'?15:6);o.asked[a]=(o.asked[a]||0)+1;
+function convAct(a){const{o,c}=CONV,cat=salesCat(),P=CPERS[c.pers],sw=SW();const L=CACT.concat(OACT).find(x=>x[0]===a);if(L&&a!=='end')s_say(L[1],'You');tick(a==='meeting'?15:6);o.asked[a]=(o.asked[a]||0)+1;CONV.acts.push(a);
  const rep=(n)=>o.asked[a]>n;const annoy=()=>{c.sat=Math.max(0,c.sat-5);voice(pick(['You asked that already.','We covered that.','Please, I\'m busy.']))};
- if(a==='needs'){if(rep(1))return annoy();c.known.need=1;const p=cat.find(x=>x.id===c.need);voice(`We need ${p.n.toLowerCase()}, about ${c.qty} (${p.unit}).`+(o.kind==='winback'?' Last time the service slipped and nobody called us back.':''));c.sat+=2}
+ if(a==='needs'){if(rep(1))return annoy();c.known.need=1;const p=cat.find(x=>x.id===c.need);if(spolS().style==='consultative')c.sat+=3;voice(`We need ${p.n.toLowerCase()}, about ${c.qty} (${p.unit}).`+(o.kind==='winback'?' Last time the service slipped and nobody called us back.':''));c.sat+=2}
  else if(a==='budget'){if(rep(1))return annoy();c.known.budget=1;voice(P.price>.7?`We can't go above ${s_fmtN(c.budget)}. That's firm.`:`We've set aside around ${s_fmtN(c.budget)}.`)}
  else if(a==='dm'){if(rep(1))return annoy();c.known.dm=1;voice(c.dm?'I make the decision.':'My director signs off, but I make the recommendation.');if(!c.dm&&!o.objNow&&!c.obj.includes('authority'))c.obj.push('authority')}
  else if(a==='time'){if(rep(1))return annoy();c.known.time=1;voice(c.time<=3?`We want this within ${c.time} months.`:`Probably in ${c.time} months, not before.`)}
- else if(a==='present'){CONV.pres=1}
- else if(a==='value'){if(c.known.need){c.sat+=4;c.valued=1;voice('That helps. Show me how it pays for itself and I\'ll listen.')}else{c.sat-=3;voice('You don\'t know what we need yet.')}}
+ else if(a==='present'){CONV.pres=1;if(!c.known.need)CONV.early=1}
+ else if(a==='value'){if(c.known.need){c.sat+=spolS().style==='consultative'?7:4;c.valued=1;voice('That helps. Show me how it pays for itself and I\'ll listen.')}else{c.sat-=3;voice('You don\'t know what we need yet.')}}
  else if(a==='meeting'){const q=c.known.need&&c.known.budget&&c.known.dm&&c.known.time;if(!q){c.sat-=4;voice('Before a meeting, ask me what we actually need.');}else if(!fitOk(c)){voice('Honestly, I don\'t think this fits our budget or timing.');}else{if(o.stage<2){o.stage=2;o.log.push({w:S.week,x:'Qualified: need, budget, decision maker and timing confirmed.'})}o.stage=Math.max(o.stage,3);o.next={what:'Hold the meeting and prepare a proposal',due:S.week+1};voice('Fine, let\'s meet. Send me an invitation.');sw.acts.push({w:S.week,a:'meeting'})}}
- else if(a==='qualify_out'){const correct=!fitOk(c)||c.time>6;o.stage=7;o.lostWhy=correct?'Disqualified: not a fit (correct call)':'Disqualified a good lead';o.dq=correct;o.log.push({w:S.week,x:o.lostWhy});voice(correct?'Thanks for being straight with me. Call me when things change.':'Oh. I thought we were a good fit.');salesClose(o,false);CONV=null;modal('');s_refresh();return}
+ else if(a==='qualify_out'){const correct=!fitOk(c)||c.time>6;o.stage=7;o.lostWhy=correct?'Disqualified: not a fit (correct call)':'Disqualified a good lead';o.dq=correct;o.log.push({w:S.week,x:o.lostWhy});voice(correct?'Thanks for being straight with me. Call me when things change.':'Oh. I thought we were a good fit.');salesClose(o,false);CORP.salesDebrief(CONV);CONV=null;s_refresh();return}
  else if(a==='proposal'){CONV=null;propOpen(o.id);return}
- else if(a==='close'){if(o.stage<4){voice('Send me a proper proposal first.');}else decide(o,c)}
- else if(a==='end'){o.next={what:o.stage>=4?'Follow up on the proposal':'Follow up the conversation',due:S.week+1};c.hist.push({w:S.week,x:'Follow-up set'});CONV=null;modal('');s_refresh();persist();return}
+ else if(a==='close'){if(o.stage<4){voice('Send me a proper proposal first.');}else{decide(o,c);if(o.stage>=6){c.sat=Math.max(0,Math.min(100,c.sat));persist();CORP.salesDebrief(CONV);CONV=null;s_refresh();return}}}
+ else if(a==='end'){o.next={what:o.stage>=4?'Follow up on the proposal':'Follow up the conversation',due:S.week+1};c.hist.push({w:S.week,x:'Follow-up set'});CONV.followed=1;CORP.salesDebrief(CONV);CONV=null;s_refresh();persist();return}
  else if(a.startsWith('o_')){const ob=o.objNow;o.objNow=null;
-  if(a==='o_press'||a==='o_promise'){o.unethical++;sw.eth++;c.sat-=15;c.rel-=10;o.log.push({w:S.week,x:a==='o_press'?'Used false urgency.':'Promised a feature we don\'t offer.'});voice(a==='o_press'?'Don\'t pressure me. That\'s not how we buy.':'Hmm. I\'ll be checking that in the contract.');if(c.sat<35){o.stage=7;o.lostWhy='Customer lost trust';salesClose(o,false);CONV=null;modal('');s_refresh();return}}
+  if(a==='o_press'||a==='o_promise'){o.unethical++;sw.eth++;c.sat-=15;if(spolS().ethics==='zero tolerance'&&CORP.incident)CORP.incident('Sales ethics breach: '+(a==='o_press'?'false urgency':'false promise'),'medium','ethics');c.rel-=10;o.log.push({w:S.week,x:a==='o_press'?'Used false urgency.':'Promised a feature we don\'t offer.'});voice(a==='o_press'?'Don\'t pressure me. That\'s not how we buy.':'Hmm. I\'ll be checking that in the contract.');if(c.sat<35){o.stage=7;o.lostWhy='Customer lost trust';salesClose(o,false);CORP.salesDebrief(CONV);CONV=null;s_refresh();return}}
   else{o.handled++;c.sat+=a==='o_value'&&(c.valued||ob!=='price')?6:3;if(a==='o_alt'){o.alt=1}voice(a==='o_value'?'Okay, that answers my concern.':a==='o_alt'?'A phased start could work for us.':'If the proposal reflects that, we can talk.')}}
  if(!o.objNow&&c.obj.length&&['present','value','close','meeting'].includes(a)&&o.stage>=1){o.objNow=c.obj.shift();s_say(OBJTXT[o.objNow].replace('COMP',c.comp))}
  c.sat=Math.max(0,Math.min(100,c.sat));persist();convShow()}
 function convProduct(pid){const{o,c}=CONV,cat=salesCat(),p=cat.find(x=>x.id===pid);CONV.pres=0;s_say(`Let me show you our ${p.n}.`,'You');tick(8);
- if(pid===c.need){c.sat+=6;c.known.need=1;o.presented=pid;voice(`That's exactly what we're looking for. ${p.unit}, right?`)}else{c.sat-=6;voice('That\'s not really what we need.')}persist();convShow()}
+ CONV.acts.push('pitch:'+(pid===c.need?'right':'wrong'));if(pid===c.need){c.sat+=6;c.known.need=1;o.presented=pid;voice(`That's exactly what we're looking for. ${p.unit}, right?`)}else{c.sat-=6;voice('That\'s not really what we need.')}persist();convShow()}
 
 /* ---------- proposals ---------- */
 let PROP=null;
 function propOpen(oid){const sw=SW(),o=sw.opps.find(x=>x.id===oid),c=sw.cust[o.cust];PROP={o,c,items:o.quote?o.quote.items.slice():[{pid:c.known.need?c.need:'P1',qty:c.known.need?c.qty:1}],disc:o.disc||0};propShow()}
-function propShow(){const{o,c}=PROP,cat=salesCat(),co=coById(S.job.co),P=spolS(),auth=authOf();const r=AIG.sdeal(co.id,co.ind,PROP.items,PROP.disc,o.approved&&PROP.disc<=o.approvedPct,S.job.level,(SW().month[monthKey()]||{}).rev||0);
- modal(`<h2>Proposal for ${esc(c.org)}</h2><p class="small muted">Prices from ${esc(co.name)}'s catalogue. Your discount authority: ${auth}%. Company maximum with manager approval: ${P.discFloor}%. VAT ${P.vat}%.</p>
+function propShow(){const{o,c}=PROP,cat=salesCat(),co=coById(S.job.co),P=spolS(),auth=authOf();const r=AIG.sdeal(co.id,co.ind,PROP.items,PROP.disc,o.approved&&PROP.disc<=o.approvedPct,S.job.level,(SW().month[monthKey()]||{}).rev||0,!!o.signed);
+ modal(`<h2>Proposal for ${esc(c.org)}</h2><p class="small muted">Prices from ${esc(co.name)}'s catalogue. Your discount authority: ${auth}%. Company maximum with manager approval: ${P.discFloor}%. VAT ${P.vat}%. Payment terms: ${esc(P.terms)}. Deals above ${s_fmtN(P.bigDeal)} net need director sign-off.</p>
  <table class="small" style="width:100%"><tr><th>Product</th><th>Unit</th><th class="num">Price</th><th class="num">Qty</th></tr>${cat.map(p=>{const it=PROP.items.find(x=>x.pid===p.id);return `<tr><td>${esc(p.n)}</td><td class="muted">${esc(p.unit)}</td><td class="num">${s_fmtN(p.price)}</td><td class="num"><input type="number" min="0" style="width:70px" data-pq="${p.id}" value="${it?it.qty:0}"></td></tr>`}).join('')}</table>
  <div class="row" style="margin-top:8px;gap:10px"><label class="small">Discount % <input type="number" min="0" max="100" id="pdisc" value="${PROP.disc}" style="width:70px"></label><button class="btn sm ghost" data-prop="calc">Recalculate</button></div>
  <div class="result ${r.ok?'':'warn'}" style="margin-top:8px">${r.ok?`<b>Total ${s_fmtN(r.total)}</b> <span class="small">(subtotal ${s_fmtN(r.sub)}, discount ${r.disc}%, net ${s_fmtN(r.net)}, VAT ${s_fmtN(r.vat)})</span>`:`<b>${esc(r.error)}</b>`}</div>
- ${!r.ok&&/authority/.test(r.error)?`<p class="small">Above your authority: ask your manager. Give a business reason.</p><button class="btn sm" data-prop="approve">Request approval from ${esc(co.mgr.name)}</button>`:''}${o.approved?`<p class="small ok">Approved by ${esc(co.mgr.name)} up to ${o.approvedPct}%.</p>`:''}
+ ${!r.ok&&/authority/.test(r.error)?`<p class="small">Above your authority: ask your manager. Give a business reason.</p><button class="btn sm" data-prop="approve">Request approval from ${esc(co.mgr.name)}</button>`:''}${!r.ok&&r.needSign?`<p class="small">This is a large deal. The sales director signs off only when the opportunity is properly qualified and the customer is happy.</p><button class="btn sm" data-prop="sign">Request director sign-off</button>`:''}${o.signed?`<p class="small ok">Director sign-off received.</p>`:''}${o.approved?`<p class="small ok">Approved by ${esc(co.mgr.name)} up to ${o.approvedPct}%.</p>`:''}
  <div class="row" style="margin-top:12px"><button class="btn" data-prop="send" ${r.ok?'':'disabled'}>Send proposal</button><button class="btn ghost" data-act="closemodal">Cancel</button></div>`)}
 function propRead(){document.querySelectorAll('[data-pq]').forEach(i=>{const q=Math.max(0,Math.floor(+i.value||0));const it=PROP.items.find(x=>x.pid===i.dataset.pq);if(q){if(it)it.qty=q;else PROP.items.push({pid:i.dataset.pq,qty:q})}else if(it)PROP.items=PROP.items.filter(x=>x!==it)});PROP.disc=Math.max(0,Math.min(100,+(($('#pdisc')||{}).value)||0))}
-function propSend(){propRead();const{o,c}=PROP,co=coById(S.job.co);const r=AIG.sdeal(co.id,co.ind,PROP.items,PROP.disc,o.approved&&PROP.disc<=o.approvedPct,S.job.level,0);if(!r.ok){propShow();return}
+function propSend(){propRead();const{o,c}=PROP,co=coById(S.job.co);const r=AIG.sdeal(co.id,co.ind,PROP.items,PROP.disc,o.approved&&PROP.disc<=o.approvedPct,S.job.level,0,!!o.signed);if(!r.ok){propShow();return}
  o.quote={items:PROP.items.slice(),disc:PROP.disc,total:r.total,net:r.net};o.disc=PROP.disc;o.val=r.net;o.stage=Math.max(o.stage,4);o.log.push({w:S.week,x:`Proposal sent: ${s_fmtN(r.total)} incl. VAT, ${r.disc}% discount.`});o.next={what:'Follow up on the proposal',due:S.week+1};tick(15);
  SW().acts.push({w:S.week,a:'proposal'});c.hist.push({w:S.week,x:'Proposal '+s_fmtN(r.total)});PROP=null;
  const res=reaction(o,c);modal(`<h2>Proposal sent</h2><p>${esc(c.name)}: "${esc(res)}"</p><div class="row"><button class="btn" data-conv-open="${o.id}">Continue the conversation</button><button class="btn ghost" data-act="closemodal">Close</button></div>`);persist();s_refresh()}
@@ -5164,9 +5166,9 @@ function decide(o,c){const P=CPERS[c.pers],over=o.quote.total/c.budget;const eth
 
 /* ---------- closing: the server re-checks the deal and commission ---------- */
 async function salesClose(o,won){const sw=SW(),c=sw.cust[o.cust],co=coById(S.job.co);o.closedW=S.week;
- let deal=null;if(won){const mk=monthKey();sw.month[mk]=sw.month[mk]||{rev:0,deals:0,comm:0};const loc=AIG.sdeal(co.id,co.ind,o.quote.items,o.quote.disc,o.approved,S.job.level,sw.month[mk].rev);
+ let deal=null;if(won){const mk=monthKey();sw.month[mk]=sw.month[mk]||{rev:0,deals:0,comm:0};const loc=AIG.sdeal(co.id,co.ind,o.quote.items,o.quote.disc,o.approved,S.job.level,sw.month[mk].rev,!!o.signed);
   deal={id:o.id,w:S.week,m:mk,cust:c.org,net:loc.net,total:loc.total,comm:loc.commission,src:'game'};
-  if(typeof window.__salesDeal==='function'){try{const r=await window.__salesDeal({id:S.job.co+'-'+o.id+'-'+S.week,co:co.id,items:o.quote.items,disc:o.quote.disc,approved:!!o.approved,level:S.job.level,month:mk});if(r&&r.ok){deal.net=r.net;deal.total=r.total;deal.comm=r.commission;deal.src='server'}else if(r&&r.error){deal=null;toast('Deal not recorded: '+r.error)}}catch(e){}}
+  if(typeof window.__salesDeal==='function'){try{const r=await window.__salesDeal({id:S.job.co+'-'+o.id+'-'+S.week,co:co.id,items:o.quote.items,disc:o.quote.disc,approved:!!o.approved,signed:!!o.signed,level:S.job.level,month:mk});if(r&&r.ok){deal.net=r.net;deal.total=r.total;deal.comm=r.commission;deal.src='server'}else if(r&&r.error){deal=null;toast('Deal not recorded: '+r.error)}}catch(e){}}
   if(deal){sw.deals.push(deal);sw.month[mk].rev+=deal.net;sw.month[mk].deals++;sw.month[mk].comm+=deal.comm;c.buys.push({w:S.week,pid:o.quote.items[0].pid,v:deal.net});c.status='Customer';c.rel+=10;c.sat+=5;toast(`Deal won: ${s_fmtN(deal.total)} · commission ${s_fmtN(deal.comm)}`)}}
  o.log.push({w:S.week,x:won?'Won':'Lost: '+(o.lostWhy||'')});
  /* the handling counts in the weekly review like any task */
@@ -5210,10 +5212,11 @@ document.addEventListener('click',e=>{const T0=e.target;let b;
  if(b=T0.closest('[data-convp]')){if(CONV)convProduct(b.dataset.convp);return}
  if(b=T0.closest('[data-conv-open]')){convOpen(b.dataset.convOpen);return}
  if(b=T0.closest('[data-prop-open]')){propOpen(b.dataset.propOpen);return}
- if(b=T0.closest('[data-prop]')){if(!PROP)return;const a=b.dataset.prop;if(a==='calc'){propRead();propShow()}else if(a==='send')propSend();else if(a==='approve'){propRead();const{o,c}=PROP,P=spolS();const ok=PROP.disc<=P.discFloor&&(c.sat>=55||o.handled>0);o.approved=ok;o.approvedPct=ok?PROP.disc:0;o.log.push({w:S.week,x:ok?`Manager approved ${PROP.disc}% discount.`:'Manager declined the discount request.'});tick(10);if(!ok)toast('Approval declined: build more value first');propShow()}return}
+ if(b=T0.closest('[data-prop]')){if(!PROP)return;const a=b.dataset.prop;if(a==='calc'){propRead();propShow()}else if(a==='send')propSend();else if(a==='sign'){propRead();const{o,c}=PROP;const ok=c.known.need&&c.known.budget&&c.known.dm&&c.sat>=55&&!o.unethical;o.signed=!!ok;o.log.push({w:S.week,x:ok?'Director signed off the deal size.':'Director declined sign-off.'});tick(20);if(!ok)toast('Sign-off declined: qualify the customer fully and keep them happy');propShow()}
+ else if(a==='approve'){propRead();const{o,c}=PROP,P=spolS();const ok=PROP.disc<=P.discFloor&&(P.style==='premium'?c.sat>=65&&o.handled>0:(c.sat>=55||o.handled>0));o.approved=ok;o.approvedPct=ok?PROP.disc:0;o.log.push({w:S.week,x:ok?`Manager approved ${PROP.disc}% discount.`:'Manager declined the discount request.'});tick(10);if(!ok)toast('Approval declined: build more value first');propShow()}return}
  if(b=T0.closest('[data-ssel]')){S.shift.ssel=b.dataset.ssel||null;renderMain();return}
  if(b=T0.closest('[data-snote]')){const c=SW().cust[b.dataset.snote],v=(($('#snote')||{}).value||'').trim();if(c&&v){c.notes.push(v.slice(0,140));persist();renderMain()}return}});
-window.__SALES={SW,convOpen,convAct,convProduct,propOpen,propSend,propRead,salesClose,salesTarget,authOf,newCustomer,newOpp,CPERS,get CONV(){return CONV},get PROP(){return PROP},decide,fitOk};
+window.__SALES={SW,s_fmtN,spolS,orgName,convOpen,convAct,convProduct,propOpen,propSend,propRead,salesClose,salesTarget,authOf,newCustomer,newOpp,CPERS,get CONV(){return CONV},get PROP(){return PROP},decide,fitOk};
 /* =====================================================================
    CORP SCENARIOS FOR SALES: random events, special missions, storylines
    (all exclusive to Sales), plus Sales recruitment content and achievements.
@@ -5364,6 +5367,81 @@ window.__SALESX={SEV,MISSIONS,STORIES_SA,missionStart,missionState,sevChoose,sce
 /* commission and mission bonuses are paid with salary, shown separately on the payslip */
 {const _p=payslip;payslip=function(j,co,bonus){const p=_p(j,co,bonus);try{if(j.role==='sa'){const sw=SALESX.SW();const due=sw.deals.filter(d=>!d.paid);const comm=due.reduce((a,d)=>a+d.comm,0),extra=j.salesBonus||0;
  if(comm||extra){const tax=Math.round((comm+extra)*.07);due.forEach(d=>d.paid=S.week);j.salesBonus=0;p.comm=comm;p.bonus+=comm+extra;p.tax+=tax;p.net+=comm+extra-tax;S.money+=comm+extra-tax;p.title+=` (bonus column includes commission ${s_fmtN(comm)}${extra?` and mission bonus ${s_fmtN(extra)}`:''})`}}}catch(e){}return p}}
+/* p43: Sales depth: call debriefs with an AI-worded coaching tip, customer backstories,
+   company sales styles and approval rules, and Sales measures in the weekly review.
+   All judging is rule-based; the AI only words the coaching tip and the backstory. */
+const SSTYLE={consultative:['Consultative selling','Customers here buy on understanding. Ask before you pitch: discovery questions and value earn more trust than usual.'],
+ volume:['High-volume selling','A busy desk with more leads every day. Speed and steady follow-up matter; every shift brings an extra lead.'],
+ relationship:['Relationship selling','Long-term accounts come first. Missed follow-ups hurt customer satisfaction much more than elsewhere.'],
+ premium:['Premium selling','We sell on quality, not price. Your manager approves extra discount only when the customer is happy and objections are answered.']};
+const SETHICS={strict:'Strict: pressure tactics and false promises weigh heavily in your review.',standard:'Standard: unethical selling costs trust and review points.','zero tolerance':'Zero tolerance: any pressure tactic or false promise is logged as a conduct incident.'};
+
+/* ---------- call debrief ---------- */
+const COACH_TIPS={disc:'Open with discovery: ask what they need before you present anything.',qual:'Finish qualifying: need, budget, decision maker and timing, before a meeting or proposal.',pitch:'Match the product to the need they told you, not the one you want to sell.',rep:'Keep notes and don\'t ask the same question twice; customers notice.',obj:'Answer objections with value, evidence or an approved alternative.',eth:'Never use false urgency or promise what the company doesn\'t offer.',next:'End every call with a clear next step and a follow-up date.',sat:'Watch how the customer reacts and adjust before pushing on.'};
+CORP.salesDebrief=cv=>{if(!cv){modal('');return}const{o,c}=cv,acts=cv.acts||[],sw=window.__SALES.SW();
+ const real=acts.filter(a=>a!=='end');if(real.length<2&&o.stage<6&&!cv.followed){modal('');return}
+ const first=(L)=>{const i=acts.findIndex(a=>L.includes(a)||L.some(x=>a.startsWith(x)));return i<0?1e9:i};
+ const good=[],work=[];
+ const pitchAt=first(['present','pitch:','value','proposal']),needAt=first(['needs']);
+ if(pitchAt<1e9)(needAt<pitchAt||cv.stage0>=2)?good.push('You found out what they needed before pitching.'):work.push(['disc','You pitched before asking what they needed.']);
+ const k=c.known,q=k.need&&k.budget&&k.dm&&k.time;
+ if(q)good.push('The opportunity is fully qualified: need, budget, decision maker and timing.');else if(acts.some(a=>['meeting','proposal','close'].includes(a)))work.push(['qual','You moved forward without knowing '+['need','budget','decision maker','timing'].filter((x,i)=>!k[['need','budget','dm','time'][i]]).join(', ')+'.']);
+ if(acts.includes('pitch:wrong'))work.push(['pitch','You presented a product that didn\'t match their need.']);else if(acts.includes('pitch:right'))good.push('You presented the right product.');
+ const reps=['needs','budget','dm','time'].filter(a=>acts.filter(x=>x===a).length>1);if(reps.length)work.push(['rep','You repeated a question the customer had already answered.']);
+ const hand=acts.filter(a=>['o_value','o_alt','o_disc'].includes(a)).length,bad=o.unethical-(cv.eth0||0);
+ if(bad>0)work.push(['eth','You used pressure or a false promise.']);else if(hand)good.push(hand>1?'You handled objections honestly.':'You handled an objection honestly.');
+ if(o.stage===6)good.push('You won the deal.');else if(o.stage===7)(o.dq?good.push('You were honest that it wasn\'t a fit.'):work.push(['sat','The opportunity was lost: '+(o.lostWhy||'declined')+'.']));
+ else if(cv.followed)good.push('You ended with a follow-up.');else work.push(['next','No next step was agreed.']);
+ const dSat=c.sat-(cv.sat0||0);if(dSat<=-10&&!work.some(w=>w[0]==='sat'))work.push(['sat','The customer got less happy during the call.']);else if(dSat>=8)good.push('The customer left happier than they started.');
+ const rec={w:S.week,org:c.org,good:good.length,work:work.map(x=>x[0])};o.debriefs=(o.debriefs||[]).concat([rec]).slice(-3);sw.coachN=(sw.coachN||0)+1;sw.coachLog=(sw.coachLog||[]).concat([rec]).slice(-20);
+ const tip0=work.length?COACH_TIPS[work[0][0]]:'Keep doing exactly this: discover, qualify, then propose.';
+ const last=(cv.log||[]).filter(m=>!m.me).slice(-1)[0];
+ const html=tip=>`<h2>Call debrief · ${esc(c.org)}</h2>${last?`<p class="small muted">${esc(c.name)}: "${esc(last.x)}"</p>`:''}<div class="grid2" style="gap:12px;margin-top:8px"><div><b class="small">What went well</b>${good.map(g=>`<div class="small">✓ ${esc(g)}</div>`).join('')||'<div class="small muted">Nothing stood out yet.</div>'}</div><div><b class="small">To work on</b>${work.map(w=>`<div class="small">• ${esc(w[1])}</div>`).join('')||'<div class="small muted">Nothing. A clean call.</div>'}</div></div>
+ <div class="result" style="margin-top:10px"><b>Coach:</b> <span id="sdtip">${esc(tip)}</span></div><p class="small muted">Stage now: ${STAGES[o.stage]}. The debrief is advice only; outcomes come from what the customer decided.</p><div class="row" style="justify-content:flex-end"><button class="btn" data-act="closemodal">Got it</button></div>`;
+ modal(html(tip0));persist();
+ if(CLOUD.ai){const co=coById(S.job.co);const facts=`Went well: ${good.join(' ')||'nothing notable'} To work on: ${work.map(w=>w[1]).join(' ')||'nothing'}`;
+  CORP.llm(`A junior salesperson at ${co.name} just finished a call with ${c.role} ${c.name} of ${c.org}.\n${facts}\nGive two short sentences of specific, encouraging sales coaching for their next call with this customer. No numbers.`,{ctx:{kind:'coach',career:'sa',co:co.id,facts,char:{name:'Sales coach',role:'Sales coach'}}})
+   .then(r=>{const t=r&&CORP.cleanLine?CORP.cleanLine(r,tip0,300):r;const el=document.getElementById('sdtip');if(t&&el)el.textContent=t}).catch(()=>{})}};
+
+/* ---------- customer backstories ---------- */
+const bioSize=c=>c.budget>=3e6?'large':c.budget>=8e5?'mid-sized':'small';
+const bioBase=c=>{const pers={interested:'They have a clear problem and are keen to solve it.',price:'Every naira is watched closely there.',difficult:'They have been let down by suppliers before.',impatient:'They want quick answers and short calls.',comparing:'They are talking to other suppliers too.',uncertain:'They are still working out what they need.',notready:'Nothing is urgent for them yet.',special:'They usually ask for special terms.',returning:'They have bought from us before.',corporate:'Purchases go through a formal process.'}[c.pers]||'';
+ return `${c.org} is a ${bioSize(c)} business. ${c.name} (${c.role}) is handling this purchase and prefers ${c.pref}. ${pers}`};
+function bioOf(c){if(c.bio)return c.bio;const base=bioBase(c);
+ if(CLOUD.ai&&!c.bioReq){c.bioReq=1;const co=coById(S.job.co);CORP.llm(`Write a two-sentence background note for a sales CRM about the customer company ${c.org}, a ${bioSize(c)} Nigerian business, contact ${c.name} (${c.role}), who is ${CPERS[c.pers].l.toLowerCase()} and prefers ${c.pref}. Invent nothing about prices, budgets or numbers. Keep it plain and realistic.`,{ctx:{kind:'event',career:'sa',co:co.id,facts:base,char:{id:'sales-'+c.id,name:c.name}}})
+  .then(r=>{const t=r&&CORP.cleanLine?CORP.cleanLine(r,'',360):r;if(t&&!/\d/.test(t)&&t.includes(c.org.split(' ')[0])){c.bio=t;persist();s_refresh()}}).catch(()=>{})}
+ return base}
+{const _sh=salesHTML;salesHTML=function(){let h=_sh();try{const sw=window.__SALES.SW(),sel=S.shift&&S.shift.ssel,co=coById(S.job.co),P=spolS();
+ if(sel&&sw.cust[sel])h=h.replace('<p class="small"><b>Notes</b>',`<p class="small"><b>Background</b> ${esc(bioOf(sw.cust[sel]))}</p><p class="small"><b>Notes</b>`);
+ else{const st=SSTYLE[P.style]||SSTYLE.consultative;h=h.replace('<div class="card"><h3>Catalogue',`<div class="card"><h3>How ${esc(co.name)} sells</h3><p class="small"><b>${esc(st[0])}.</b> ${esc(st[1])}</p><div class="small">Payment terms: ${esc(P.terms)} · director sign-off above ${s_fmtN(P.bigDeal)} net · your discount authority ${authOf()}% (maximum ${P.discFloor}% with approval)</div><div class="small muted">Ethics: ${esc(SETHICS[P.ethics])}</div></div><div class="card"><h3>Catalogue`)}}catch(e){}return h}}
+
+/* ---------- weekly review: Sales measures ---------- */
+{const _ss=startShift;startShift=function(){const before=S.shift;_ss.apply(this,arguments);try{if(S.shift&&S.shift!==before&&isSales()){const sw=window.__SALES.SW();S.shift.saSnap={on:sw.fol.on,late:sw.fol.late,eth:sw.eth,coach:sw.coachN||0}}}catch(e){}}}
+CORP.salesWeek=()=>{const sw=window.__SALES.SW(),sh=S.shift,snap=(sh&&sh.saSnap)||{on:0,late:0,eth:0,coach:0},w=S.week,P=spolS(),auth=authOf();
+ const closed=sw.opps.filter(o=>o.closedW===w&&o.stage>=6),won=closed.filter(o=>o.stage===6),lost=closed.filter(o=>o.stage===7&&!o.dq),dq=closed.filter(o=>o.dq);
+ const deals=sw.deals.filter(d=>d.w===w),rev=deals.reduce((a,d)=>a+d.net,0),tgt=salesTarget();
+ const act=sw.opps.filter(o=>o.stage<6),healthy=act.filter(o=>o.stage>0&&o.next&&(o.touched===w||o.next.due>w));
+ const fOn=sw.fol.on-snap.on,fLate=sw.fol.late-snap.late,flags=sw.eth-snap.eth;
+ const touched=Object.values(sw.cust).filter(c=>sw.opps.some(o=>o.cust===c.id&&(o.touched===w||o.closedW===w)));
+ const discs=won.map(o=>(o.quote&&o.quote.disc)||0),avgD=discs.length?discs.reduce((a,b)=>a+b,0)/discs.length:null,overAuth=won.filter(o=>((o.quote&&o.quote.disc)||0)>auth).length;
+ const per={strict:40,standard:30,'zero tolerance':60}[P.ethics]||30;
+ const M=[];const add=(n,v,why)=>{if(v!=null)M.push([n,Math.max(0,Math.min(100,Math.round(v))),why])};
+ add('Revenue vs weekly target',tgt?rev/tgt*100:null,`${s_fmtN(rev)} of ${s_fmtN(tgt)}`);
+ add('Conversion rate',won.length+lost.length?won.length/(won.length+lost.length)*100:null,`${won.length} won, ${lost.length} lost${dq.length?`, ${dq.length} fairly disqualified`:''}`);
+ add('Discount discipline',avgD==null?null:100-avgD*2-overAuth*10,avgD==null?'':`average discount ${Math.round(avgD)}%${overAuth?`, ${overAuth} above your own authority (approved)`:''}`);
+ add('Pipeline health',act.length?healthy.length/act.length*100:null,`${healthy.length} of ${act.length} open opportunities have a current next step`);
+ add('Follow-ups on time',fOn+fLate?fOn/(fOn+fLate)*100:null,`${fOn} on time, ${fLate} missed`);
+ add('Ethical selling',100-flags*per,flags?`${flags} pressure tactic${flags>1?'s':''} or false promise${flags>1?'s':''}`:'no ethics flags');
+ add('Customer satisfaction',touched.length?touched.reduce((a,c)=>a+c.sat,0)/touched.length:null,`${touched.length} customers contacted`);
+ const lo=M.slice().sort((a,b)=>a[1]-b[1])[0];const nm=coById(S.job.co).mgr.name;
+ const note=!M.length?'':lo&&lo[1]<60?{'Revenue vs weekly target':'Revenue is behind target. Build more pipeline early in the week.','Conversion rate':'Too many opportunities are slipping. Qualify harder and handle objections before you ask for a decision.','Discount discipline':'You\'re giving away too much margin. Sell value before you reach for a discount.','Pipeline health':'Your pipeline has stale opportunities. Every deal needs a next step and a date.','Follow-ups on time':'Customers are waiting on you. Follow-ups come first each morning.','Ethical selling':'Pressure and false promises are not how we sell here. This is on your record.','Customer satisfaction':'Customers are leaving calls unhappy. Listen more, pitch less.'}[lo[0]]:'Good selling week. Keep the pipeline moving.';
+ return{M,note:note?`${note} (${nm})`:'',rev,won:won.length,coach:(sw.coachN||0)-snap.coach}};
+{const _f=finishShift;finishShift=function(){let sx=null;try{if(S.shift&&isSales())sx=CORP.salesWeek()}catch(e){}const r=_f.apply(this,arguments);
+ try{if(sx&&S.last&&S.last.role==='sa'){S.last.sales=sx;persist();if(VIEW==='review')render()}}catch(e){}return r}}
+{const _rv=reviewHTML;reviewHTML=function(){let h=_rv();const L=S.last;if(!L||!L.sales||!L.sales.M.length)return h;const x=L.sales;
+ const card=`<div class="card"><h3>Sales scorecard</h3>${x.M.map(m=>`<div style="margin-top:10px"><div class="row between small"><span>${esc(m[0])}</span><b>${m[1]}%</b></div>${meter(m[1])}<div class="small muted">${esc(m[2])}</div></div>`).join('')}${x.note?`<p class="small" style="margin-top:10px">${esc(x.note)}</p>`:''}${x.coach?`<p class="small muted">${x.coach} call debrief${x.coach>1?'s':''} this week.</p>`:''}</div>`;
+ return h.replace('<div class="stack"><div class="card"><h3>Performance metrics</h3>','<div class="stack">'+card+'<div class="card"><h3>Performance metrics</h3>')}}
+window.__P43={SSTYLE,bioOf,bioBase};
 
 /* ---------- shell helpers ---------- */
 let BELL=0;let VIEW=ROOT.active&&S.profile?'hub':'welcome',HUBTAB='overview',ACT=null,MAILSEL=null,JOBROLE=null;

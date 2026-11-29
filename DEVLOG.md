@@ -153,3 +153,10 @@ AI: the server tries Groq (`GROQ_API_KEY`), then Gemini (`GEMINI_API_KEY`), then
 - Deals verified server-side (`/api/sales/deal`, `sales_deals` table) using shared `AIG.sdeal` maths: VAT, discount authority, quota and accelerated commission. Commission paid on payslip.
 - p42 CORP Scenarios: 10 sales events, missions A–E with real-step checks, storylines (rival, biggest deal, lost deal, competition, promotion), Sales Analytics, 9 Sales achievements, Sales recruitment content (preview, guide, onboarding, company and interview questions).
 - Tests: t41 14/14, t42 13/13, tsa 14/14, sales_srv 6/6, ach_srv 9/9, e2e 27/27.
+
+## Sales depth (p43)
+- Call debriefs after every real call: rule-based "what went well / to work on" (discovery before pitching, full qualification, right product, repeated questions, honest objection handling, ethics, next step, satisfaction change). The AI only words a coaching tip (validated: no numbers or scores); a built-in tip is shown without AI.
+- Customer backstories on CRM profiles: built-in background, optionally reworded by AI (rejected if it adds numbers).
+- Company sales styles (consultative, high-volume, relationship, premium), payment terms, ethics rules (strict, standard, zero tolerance logs an incident) and director sign-off above a company deal-size threshold, enforced by the shared deal maths on client and server.
+- Weekly review Sales scorecard: revenue vs target, conversion, discount discipline, pipeline health, follow-ups, ethical selling, customer satisfaction, with a manager note. Display only; the weekly score is unchanged so server review checks still hold.
+- Tests: t43 14/14, t41 14/14, t42 13/13, tsa 14/14, sales_srv 8/8, brain_srv 28/28, adm 14/14, rec_srv 7/7, ach_srv 9/9, e2e 26-27/27 (known flaky phone check).

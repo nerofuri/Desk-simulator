@@ -885,7 +885,7 @@ async function achClaim({ req, env, user }: Ctx) {
 /* ---------- Sales deals: the server recomputes value and commission from the company catalogue and policy ---------- */
 let salesReady = false;
 async function salesDeal({ req, env, user }: Ctx) {
-  const b = await body<{ id: string; co: string; items: { pid: string; qty: number }[]; disc: number; approved?: boolean; level?: number; month?: number }>(req);
+  const b = await body<{ id: string; co: string; items: { pid: string; qty: number }[]; disc: number; approved?: boolean; signed?: boolean; level?: number; month?: number }>(req);
   if (!b || typeof b.id !== 'string' || !Array.isArray(b.items)) return fail(400, 'Bad deal.');
   if (limited('deal:' + user!.id, 20)) return fail(429, 'Too many deals at once.');
   const card = LEGACYV.companyCard(String(b.co || '').slice(0, 8));
@@ -898,7 +898,7 @@ async function salesDeal({ req, env, user }: Ctx) {
   const level = p && p.career === 'sa' ? p.level : Math.max(0, Math.min(11, Number(b.level) || 0));
   const month = Math.max(0, Math.floor(Number(b.month) || 0));
   const prior = (await env.DB.prepare('SELECT COALESCE(SUM(net),0) s FROM sales_deals WHERE user_id = ? AND company = ? AND month = ?').bind(user!.id, card ? b.co : '', month).first<{ s: number }>())?.s ?? 0;
-  const r = AIG.sdeal(String(b.co), card.ind, b.items.slice(0, 10), Number(b.disc) || 0, !!b.approved, level, prior);
+  const r = AIG.sdeal(String(b.co), card.ind, b.items.slice(0, 10), Number(b.disc) || 0, !!b.approved, level, prior, !!b.signed);
   if (!r.ok) return json({ ok: false, error: r.error });
   await env.DB.prepare('INSERT OR IGNORE INTO sales_deals (user_id, deal_id, company, month, net, total, commission, discount, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(user!.id, dealId, String(b.co), month, r.net, r.total, r.commission, r.disc, now()).run();
   return json({ ok: true, net: r.net, total: r.total, commission: r.commission });

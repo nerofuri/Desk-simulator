@@ -316,7 +316,8 @@ const chance=(ok,n)=>Math.max(0,(ok/n-.5)/.5);
 const spol=coId=>{const k=H(coId+'sapol');return{budgetMin:[500000,1000000,2000000,750000][k&3],maxMonths:[3,6,6,4][(k>>>2)&3],discAuth:[5,10,8,10][(k>>>4)&3],discFloor:[15,20,20,25][(k>>>6)&3],
  vol:[[[10,5],[50,10]],[[20,5],[100,12]],[[10,4],[40,8]],[[25,6],[80,10]]][(k>>>8)&3],rate:[5,4,6,5][(k>>>10)&3],accel:[1.5,2,1.5,1.25][(k>>>12)&3],quota:[5e6,8e6,10e6,6e6][(k>>>14)&3],
  stale:[14,21,30,14][(k>>>16)&3],churnDrop:[30,25,30,20][(k>>>18)&3],churnTix:[3,4,3,5][(k>>>20)&3],coolOff:[14,7,14,30][(k>>>22)&3],vat:7.5,
- stages:[['Prospect',10],['Qualified',25],['Proposal',50],['Negotiation',75]]}};
+ stages:[['Prospect',10],['Qualified',25],['Proposal',50],['Negotiation',75]],
+ style:['consultative','volume','relationship','premium'][(k>>>24)&3],bigDeal:[4e6,3e6,6e6,2.5e6][(k>>>26)&3],terms:['30 days after delivery','50% deposit, balance on delivery','Full payment upfront','60 days for approved corporate accounts'][(k>>>28)&3],ethics:['strict','standard','strict','zero tolerance'][(k>>>30)&3]}};
 G.spol=spol;
 const ORGS=['Harbourline Logistics','Kestrel Foods','Brightpath Schools','Tamarind Hotels','Northgate Clinics','Onyx Builders','Cedar Microfinance','Lumen Pharmacies','Riverside Malls','Sable Agro','Pinecrest Estates','Vantage Hauliers'];
 const PRODS=[['Business plan (per user, yearly)',[45000,60000,75000]],['Point-of-sale terminal',[120000,150000,180000]],['Fleet tracker (per vehicle, yearly)',[36000,48000]],['Support package (yearly)',[250000,400000]],['Training day (per group)',[180000,220000]]];
@@ -410,11 +411,12 @@ const PACKS=[[/bank|fintech|insurance|payment/i,[['Business current account bund
 G.scat=(coId,ind)=>{const k=H(coId+'cat');const pack=(PACKS.find(p=>p[0].test(ind||''))||PACKS[PACKS.length-1])[1];
  return pack.map((p,i)=>({id:'P'+(i+1),n:p[0],unit:p[1],price:Math.round(p[2][0]+((k>>>(i*3))%5)/4*(p[2][1]-p[2][0])),min:i===4?1:i===0?5:1}))};
 /* official deal maths: price × qty, discount within limits, 7.5% VAT, commission at the company rate (accelerated above quota) */
-G.sdeal=(coId,ind,items,disc,approved,level,monthSoFar)=>{const P=G.spol(coId),cat=G.scat(coId,ind);let sub=0;const lines=[];
+G.sdeal=(coId,ind,items,disc,approved,level,monthSoFar,signed)=>{const P=G.spol(coId),cat=G.scat(coId,ind);let sub=0;const lines=[];
  for(const it of items||[]){const p=cat.find(x=>x.id===it.pid);const q=Math.max(0,Math.min(100000,Math.floor(+it.qty||0)));if(!p||!q)return{ok:false,error:'Unknown product or quantity'};sub+=p.price*q;lines.push({pid:p.id,n:p.n,qty:q,price:p.price,amt:p.price*q})}
  if(!lines.length)return{ok:false,error:'Empty proposal'};
  const auth=Math.min(P.discFloor,P.discAuth+Math.floor((+level||0)/3)*2),d=Math.max(0,Math.min(100,+disc||0));
  if(d>P.discFloor)return{ok:false,error:`Discount above the ${P.discFloor}% company maximum`};if(d>auth&&!approved)return{ok:false,error:`Discount above your ${auth}% authority needs manager approval`};
+ const net0=Math.round(sub*(1-d/100));if(P.bigDeal&&net0>P.bigDeal&&!signed)return{ok:false,error:`Deals above ₦${P.bigDeal.toLocaleString('en-NG')} net need director sign-off`,needSign:true};
  const net=Math.round(sub*(1-d/100)),vat=Math.round(net*P.vat/100),total=net+vat;
  const prior=Math.max(0,+monthSoFar||0),quota=P.quota,base=Math.min(net,Math.max(0,quota-prior)),over=net-base;
  const commission=Math.round(base*P.rate/100+over*P.rate*P.accel/100);
