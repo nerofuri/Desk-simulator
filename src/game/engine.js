@@ -5432,7 +5432,7 @@ CORP.salesWeek=()=>{const sw=window.__SALES.SW(),sh=S.shift,snap=(sh&&sh.saSnap)
  add('Pipeline health',act.length?healthy.length/act.length*100:null,`${healthy.length} of ${act.length} open opportunities have a current next step`);
  add('Follow-ups on time',fOn+fLate?fOn/(fOn+fLate)*100:null,`${fOn} on time, ${fLate} missed`);
  add('Ethical selling',100-flags*per,flags?`${flags} pressure tactic${flags>1?'s':''} or false promise${flags>1?'s':''}`:'no ethics flags');
- add('Customer satisfaction',touched.length?touched.reduce((a,c)=>a+c.sat,0)/touched.length:null,`${touched.length} customers contacted`);
+ add('Customer satisfaction',touched.length?touched.reduce((a,c)=>a+c.sat,0)/touched.length:null,`${touched.length} customer${touched.length===1?"":"s"} contacted`);
  const lo=M.slice().sort((a,b)=>a[1]-b[1])[0];const nm=coById(S.job.co).mgr.name;
  const note=!M.length?'':lo&&lo[1]<60?{'Revenue vs weekly target':'Revenue is behind target. Build more pipeline early in the week.','Conversion rate':'Too many opportunities are slipping. Qualify harder and handle objections before you ask for a decision.','Discount discipline':'You\'re giving away too much margin. Sell value before you reach for a discount.','Pipeline health':'Your pipeline has stale opportunities. Every deal needs a next step and a date.','Follow-ups on time':'Customers are waiting on you. Follow-ups come first each morning.','Ethical selling':'Pressure and false promises are not how we sell here. This is on your record.','Customer satisfaction':'Customers are leaving calls unhappy. Listen more, pitch less.'}[lo[0]]:'Good selling week. Keep the pipeline moving.';
  return{M,note:note?`${note} (${nm})`:'',rev,won:won.length,coach:(sw.coachN||0)-snap.coach}};
